@@ -2,14 +2,15 @@ package com.roomscreens.app
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 
 /**
- * Dual-layout on-screen keyboard: Arabic (SHOWN: F-15) and English (INFERRED: R-24).
- * Includes number row, space ("مسافة" / "Space"), EN/AR layout toggle, backspace, and Enter.
+ * Dual-layout on-screen keyboard in the reference frosted neutral-gray glass style
+ * (03.mp4 00:28-00:30, 04.mp4 00:14-00:16; Arabic RTL default + EN layout toggle).
  */
 class OnScreenKeyboardView @JvmOverloads constructor(
     context: Context,
@@ -37,7 +38,7 @@ class OnScreenKeyboardView @JvmOverloads constructor(
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(Color.argb(235, 14, 22, 36))
+        setBackgroundResource(R.drawable.bg_frosted_panel)
         setPadding(12, 10, 12, 10)
         rebuildKeys()
     }
@@ -51,14 +52,16 @@ class OnScreenKeyboardView @JvmOverloads constructor(
 
     private fun rebuildKeys() {
         removeAllViews()
-        addRow(numberRow)
+        layoutDirection = if (arabicMode) LAYOUT_DIRECTION_RTL else LAYOUT_DIRECTION_LTR
+        addRow(numberRow, forceLtr = true)
         val rows = if (arabicMode) arabicRows else englishRows
         for (row in rows) {
-            addRow(row)
+            addRow(row, forceLtr = false)
         }
         val bottom = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
+            layoutDirection = LAYOUT_DIRECTION_LTR
         }
         bottom.addView(makeKey(if (arabicMode) "EN" else "AR", 1.2f) { toggleLayout() })
         bottom.addView(makeKey(if (arabicMode) "مسافة" else "Space", 3.2f) { onKeyInput?.invoke(" ") })
@@ -68,10 +71,11 @@ class OnScreenKeyboardView @JvmOverloads constructor(
         addView(bottom)
     }
 
-    private fun addRow(keys: List<String>) {
+    private fun addRow(keys: List<String>, forceLtr: Boolean) {
         val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
+            layoutDirection = if (forceLtr) LAYOUT_DIRECTION_LTR else if (arabicMode) LAYOUT_DIRECTION_RTL else LAYOUT_DIRECTION_LTR
         }
         for (k in keys) {
             row.addView(makeKey(k, 1f) { onKeyInput?.invoke(k) })
@@ -80,17 +84,22 @@ class OnScreenKeyboardView @JvmOverloads constructor(
     }
 
     private fun makeKey(label: String, weight: Float, action: () -> Unit): Button {
+        val keyBg = GradientDrawable().apply {
+            setColor(Color.argb(140, 62, 62, 68))
+            cornerRadius = 14f
+            setStroke(1, Color.argb(65, 255, 255, 255))
+        }
         return Button(context).apply {
             text = label
             isAllCaps = false
             textSize = 13f
             setTextColor(Color.WHITE)
-            setBackgroundColor(Color.rgb(34, 48, 72))
+            background = keyBg
             val lp = LayoutParams(0, LayoutParams.WRAP_CONTENT, weight).apply {
                 setMargins(3, 3, 3, 3)
             }
             layoutParams = lp
-            setPadding(4, 8, 4, 8)
+            setPadding(4, 7, 4, 7)
             setOnClickListener { action() }
         }
     }

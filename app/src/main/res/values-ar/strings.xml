@@ -5,8 +5,9 @@
     <string name="camera_rationale_message">يستخدم التطبيق الكاميرا الخلفية لعرض غرفتك خلف اللوحات العائمة. عند الرفض تُعرض خلفية متدرجة ويبقى اللمس والنظر فعّالَين.</string>
     <string name="camera_rationale_allow">السماح بالكاميرا</string>
     <string name="camera_rationale_decline">استخدام خلفية متدرجة</string>
-    <string name="camera_denied_banner">عرض الغرفة متوقف (لم يُمنح إذن الكاميرا). اللمس واللوحات ما زالت تعمل.</string>
-    <string name="camera_unavailable_banner">عرض الغرفة متوقف (الكاميرا الخلفية غير متاحة). تُستخدم خلفية متدرجة.</string>
+    <string name="camera_denied_banner">عرض الغرفة متوقف (لم يُمنح إذن الكاميرا). تتبع اليد غير متاح؛ التحكم بالنظر وذراع التحكم يعملان.</string>
+    <string name="camera_unavailable_banner">الكاميرا مغطاة أو غير متاحة: تم إيقاف تتبع اليد تلقائياً. يمكنك التحكم بالنظر وذراع التحكم.</string>
+    <string name="viewer_camera_blocked_notice">الكاميرا مغطاة داخل النظارة: تم إيقاف تتبع اليد واستخدام بيئة بديلة مع التحكم بالنظر وذراع التحكم.</string>
     <string name="no_rotation_sensor_banner">مستشعر الدوران غير متاح: يتم استخدام وضع النظر باللمس.</string>
     <string name="camera_open_settings">إعدادات التطبيق</string>
     <string name="camera_enable_button">تشغيل الكاميرا</string>

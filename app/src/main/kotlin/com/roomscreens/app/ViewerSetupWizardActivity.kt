@@ -46,7 +46,7 @@ class ViewerSetupWizardActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(11, 18, 32))
+            setBackgroundColor(Color.rgb(20, 20, 24))
             setPadding(24, 20, 24, 20)
         }
 
@@ -177,7 +177,7 @@ class ViewerSetupWizardActivity : AppCompatActivity() {
                 textAlign = Paint.Align.CENTER
             }
             override fun onDraw(canvas: Canvas) {
-                canvas.drawColor(Color.rgb(20, 40, 68))
+                canvas.drawColor(Color.rgb(28, 28, 32))
                 canvas.drawRect(12f, 12f, width - 12f, height - 12f, p)
                 canvas.drawLine(0f, height / 2f, width.toFloat(), height / 2f, p)
                 canvas.drawLine(width / 2f, 0f, width / 2f, height.toFloat(), p)
@@ -290,7 +290,7 @@ class ViewerSetupWizardActivity : AppCompatActivity() {
                 textAlign = Paint.Align.CENTER
             }
             override fun onDraw(canvas: Canvas) {
-                canvas.drawColor(Color.rgb(10, 14, 24))
+                canvas.drawColor(Color.rgb(16, 16, 20))
                 val mid = width / 2f
                 canvas.drawLine(mid, 0f, mid, height.toFloat(), p)
                 for (cx in listOf(width * 0.25f, width * 0.75f)) {
@@ -390,7 +390,7 @@ class ViewerSetupWizardActivity : AppCompatActivity() {
             setText(initial)
             setTextColor(Color.WHITE)
             setHintTextColor(Color.rgb(144, 164, 174))
-            setBackgroundColor(Color.rgb(28, 42, 66))
+            setBackgroundColor(Color.rgb(42, 42, 48))
             setPadding(16, 12, 16, 12)
         }
         stepContainer.addView(et)

@@ -10,42 +10,52 @@ import com.roomscreens.spatial.HandGestureFrameOutput
 import com.roomscreens.spatial.LandmarkPoint
 
 /**
- * Optional diagnostic hand joint skeleton (F-23, F-35; off by default) plus
- * palm-attached launcher button (F-26, R-14) and active fingertip pointer indicator.
+ * Tracked hand joint-and-bone overlay in the reference pure-white style (01.mp4 00:36-00:41; Checklist #4)
+ * plus the palm-attached frosted-glass button (07.mp4 00:00-00:02; F-26, R-14).
+ * Automatically shown while hand tracking is active and hidden when hand tracking is off.
  */
 class HandSkeletonOverlayView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
 ) : View(context, attrs) {
 
-    var showDiagnosticSkeleton: Boolean = false
+    var showDiagnosticSkeleton: Boolean = true
     var launcherOpen: Boolean = false
 
     private var landmarks: List<LandmarkPoint>? = null
     private var output: HandGestureFrameOutput = HandGestureFrameOutput()
 
+    private val boneShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(110, 0, 0, 0)
+        strokeWidth = 8f
+        strokeCap = Paint.Cap.ROUND
+    }
     private val bonePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(210, 80, 220, 255)
-        strokeWidth = 4f
+        color = Color.WHITE
+        strokeWidth = 5f
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val jointShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(115, 0, 0, 0)
     }
     private val jointPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
     }
     private val pointerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(255, 105, 180)
+        color = Color.WHITE
         style = Paint.Style.FILL
     }
     private val palmBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(225, 24, 42, 72)
+        color = Color.argb(190, 32, 32, 36)
     }
     private val palmStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(102, 204, 255)
+        color = Color.argb(170, 255, 255, 255)
         style = Paint.Style.STROKE
-        strokeWidth = 4f
+        strokeWidth = 3f
     }
     private val palmTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        textSize = 28f
+        textSize = 26f
         textAlign = Paint.Align.CENTER
         isFakeBoldText = true
     }
@@ -77,25 +87,27 @@ class HandSkeletonOverlayView @JvmOverloads constructor(
             for (c in connections) {
                 val a = pts[c[0]]
                 val b = pts[c[1]]
+                canvas.drawLine(a.x * w, a.y * h, b.x * w, b.y * h, boneShadowPaint)
                 canvas.drawLine(a.x * w, a.y * h, b.x * w, b.y * h, bonePaint)
             }
             for (p in pts) {
-                canvas.drawCircle(p.x * w, p.y * h, 6f, jointPaint)
+                canvas.drawCircle(p.x * w, p.y * h, 9f, jointShadowPaint)
+                canvas.drawCircle(p.x * w, p.y * h, 7f, jointPaint)
             }
         }
 
         if (output.handVisible) {
-            pointerPaint.color = if (output.isPinching) Color.rgb(255, 105, 180) else Color.rgb(96, 224, 255)
+            pointerPaint.color = if (output.isPinching) Color.rgb(255, 105, 180) else Color.argb(235, 255, 255, 255)
             canvas.drawCircle(output.pointerX * w, output.pointerY * h, if (output.isPinching) 14f else 10f, pointerPaint)
         }
 
         if (output.palmButtonVisible) {
             val bx = output.palmButtonX * w
             val by = output.palmButtonY * h
-            canvas.drawCircle(bx, by, 36f, palmBgPaint)
-            canvas.drawCircle(bx, by, 36f, palmStrokePaint)
+            canvas.drawCircle(bx, by, 34f, palmBgPaint)
+            canvas.drawCircle(bx, by, 34f, palmStrokePaint)
             val glyph = if (launcherOpen) "✕" else "⊞"
-            canvas.drawText(glyph, bx, by + 10f, palmTextPaint)
+            canvas.drawText(glyph, bx, by + 9f, palmTextPaint)
         }
     }
 }

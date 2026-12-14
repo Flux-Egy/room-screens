@@ -18,6 +18,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -81,6 +82,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var glView: SpatialGlSurfaceView
     private lateinit var handSkeletonOverlay: HandSkeletonOverlayView
+    private lateinit var topStatusPill: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var cameraActionButton: Button
     private lateinit var launcherButton: Button
@@ -96,6 +98,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var onScreenKeyboard: OnScreenKeyboardView
 
     private lateinit var focusedPanelContainer: LinearLayout
+    private lateinit var windowHandleBar: View
     private lateinit var focusedPanelTitle: TextView
     private lateinit var sharedScreenBadge: TextView
     private lateinit var toolbarRewind: Button
@@ -155,6 +158,7 @@ class MainActivity : AppCompatActivity() {
     private var activeOverlayPanelId: String? = null
     private var panelSeq = 1
     private var lastThermalPollMs = 0L
+    private var dwellPulseUntilMs = 0L
 
     private val gazeLoop = object : Runnable {
         override fun run() {
@@ -375,6 +379,7 @@ class MainActivity : AppCompatActivity() {
     private fun bindViews() {
         glView = findViewById(R.id.spatialGlView)
         handSkeletonOverlay = findViewById(R.id.handSkeletonOverlay)
+        topStatusPill = findViewById(R.id.topStatusPill)
         statusText = findViewById(R.id.statusText)
         cameraActionButton = findViewById(R.id.cameraActionButton)
         launcherButton = findViewById(R.id.launcherButton)
@@ -390,6 +395,7 @@ class MainActivity : AppCompatActivity() {
         onScreenKeyboard = findViewById(R.id.onScreenKeyboard)
 
         focusedPanelContainer = findViewById(R.id.focusedPanelContainer)
+        windowHandleBar = findViewById(R.id.windowHandleBar)
         focusedPanelTitle = findViewById(R.id.focusedPanelTitle)
         sharedScreenBadge = findViewById(R.id.sharedScreenBadge)
         toolbarRewind = findViewById(R.id.toolbarRewind)
@@ -417,11 +423,17 @@ class MainActivity : AppCompatActivity() {
     private fun wireHudAndLauncher() {
         launcherButton.setOnClickListener {
             inputArbitrator.reportTouch(System.currentTimeMillis())
-            launcherOverlay.visibility = if (launcherOverlay.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            if (launcherOverlay.visibility == View.VISIBLE) {
+                animateGlassHide(launcherOverlay)
+            } else {
+                launcherOverlay.showEnvironmentsInline(false)
+                animateGlassShow(launcherOverlay)
+            }
         }
         environmentsButton.setOnClickListener {
             inputArbitrator.reportTouch(System.currentTimeMillis())
-            showEnvironmentPicker()
+            launcherOverlay.showEnvironmentsInline(true)
+            animateGlassShow(launcherOverlay)
         }
         handsButton.setOnClickListener {
             inputArbitrator.reportTouch(System.currentTimeMillis())
@@ -480,17 +492,21 @@ class MainActivity : AppCompatActivity() {
         launcherOverlay.onArrangeInFront = {
             sceneGraph.arrangeInFront(glView.spatialRenderer.effectiveHeadPose())
             syncPanelsToRenderer()
-            launcherOverlay.visibility = View.GONE
+            animateGlassHide(launcherOverlay)
+        }
+        launcherOverlay.onEnvironmentSelected = { scene ->
+            animateGlassHide(launcherOverlay)
+            selectEnvironment(scene)
         }
         launcherOverlay.onOpenEnvironments = {
-            launcherOverlay.visibility = View.GONE
+            animateGlassHide(launcherOverlay)
             showEnvironmentPicker()
         }
         launcherOverlay.onExitLauncher = {
-            launcherOverlay.visibility = View.GONE
+            animateGlassHide(launcherOverlay)
         }
         launcherOverlay.onItemSelected = { item ->
-            launcherOverlay.visibility = View.GONE
+            animateGlassHide(launcherOverlay)
             handleLauncherItem(item)
         }
     }
@@ -923,7 +939,7 @@ class MainActivity : AppCompatActivity() {
             if (currentEnvironment.usesCamera) {
                 selectEnvironment(EnvironmentScene.DARK_CINEMA)
             }
-            statusText.text = "Viewer camera blocked or closed-front: hand input off, panorama environment active."
+            showStatusNotice(getString(R.string.viewer_camera_blocked_notice))
         }
         updateMonoscopicChipVisibility()
     }
@@ -976,7 +992,46 @@ class MainActivity : AppCompatActivity() {
         sharedScreenBadge.visibility = if (p.isSharedScreen) View.VISIBLE else View.GONE
         panelNoticeBar.visibility = View.GONE
         updatePlayPauseGlyph(p.isPlaying)
-        focusedPanelContainer.visibility = View.VISIBLE
+        animateGlassShow(focusedPanelContainer)
+    }
+
+    private fun animateGlassShow(view: View) {
+        if (view.visibility == View.VISIBLE && view.alpha >= 0.99f) return
+        view.animate().cancel()
+        view.alpha = 0f
+        view.scaleX = 0.94f
+        view.scaleY = 0.94f
+        view.visibility = View.VISIBLE
+        view.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(200L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+    }
+
+    private fun animateGlassHide(view: View) {
+        if (view.visibility != View.VISIBLE) return
+        view.animate().cancel()
+        view.animate()
+            .alpha(0f)
+            .scaleX(0.95f)
+            .scaleY(0.95f)
+            .setDuration(160L)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                view.visibility = View.GONE
+                view.alpha = 1f
+                view.scaleX = 1f
+                view.scaleY = 1f
+            }
+            .start()
+    }
+
+    private fun showStatusNotice(message: String) {
+        topStatusPill.visibility = View.VISIBLE
+        statusText.text = message
     }
 
     private fun attachToPanelSlot(view: View) {
@@ -1005,7 +1060,7 @@ class MainActivity : AppCompatActivity() {
         if (activeOverlayPanelId == panelId) {
             activeOverlayPanelId = null
             focusedPanelContentSlot.removeAllViews()
-            focusedPanelContainer.visibility = View.GONE
+            animateGlassHide(focusedPanelContainer)
             onScreenKeyboard.visibility = View.GONE
         }
         ambientAudio.setDucking(mediaControllers.values.any { it.currentState().isPlaying })
@@ -1059,7 +1114,13 @@ class MainActivity : AppCompatActivity() {
         glView.spatialRenderer.dwellProgress = dwell.progress
 
         if (dwell.activatedTargetId != null) {
+            dwellPulseUntilMs = now + 220L
             activatePanel(dwell.activatedTargetId!!)
+        }
+        glView.spatialRenderer.dwellConfirmPulse = if (now < dwellPulseUntilMs) {
+            ((dwellPulseUntilMs - now) / 220f).coerceIn(0f, 1f)
+        } else {
+            0f
         }
 
         if (now - lastThermalPollMs >= 2000L) {
@@ -1190,6 +1251,7 @@ class MainActivity : AppCompatActivity() {
                 handleTinted = panel.id == tintedHandlePanelId,
                 sharedScreenBadge = panel.isSharedScreen,
                 enlargeHint = panel.needsEnlargeHint,
+                isPlaying = panel.isPlaying,
             )
             glView.spatialRenderer.updatePanelBitmap(panel.id, bmp)
         }
@@ -1280,10 +1342,18 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, R.string.hand_out_of_frame_hint, Toast.LENGTH_SHORT).show()
             }
             if (out.palmButtonToggledLauncher) {
-                launcherOverlay.visibility = if (launcherOverlay.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                if (launcherOverlay.visibility == View.VISIBLE) {
+                    animateGlassHide(launcherOverlay)
+                } else {
+                    launcherOverlay.showEnvironmentsInline(false)
+                    animateGlassShow(launcherOverlay)
+                }
             }
             val prevTint = tintedHandlePanelId
             tintedHandlePanelId = if (out.handleTinted) out.grabbedPanelId else null
+            windowHandleBar.setBackgroundResource(
+                if (out.handleTinted) R.drawable.bg_handle_pill_pinched else R.drawable.bg_handle_pill,
+            )
             if (out.grabMode == HandGrabMode.HANDLE_MOVE && out.grabbedPanelId != null) {
                 val p = sceneGraph.getPanel(out.grabbedPanelId!!)
                 if (p != null) {
@@ -1326,10 +1396,11 @@ class MainActivity : AppCompatActivity() {
                     when (state) {
                         is CameraState.Active -> {
                             glView.spatialRenderer.cameraBackgroundEnabled = true
-                            statusText.text = if (hasRotationSensor) {
-                                getString(R.string.status_camera_live)
+                            if (hasRotationSensor) {
+                                statusText.text = getString(R.string.status_camera_live)
+                                topStatusPill.visibility = View.GONE
                             } else {
-                                getString(R.string.no_rotation_sensor_banner)
+                                showStatusNotice(getString(R.string.no_rotation_sensor_banner))
                             }
                             cameraActionButton.visibility = View.GONE
                         }
@@ -1351,7 +1422,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyCameraFallback(message: String, showSettings: Boolean) {
         glView.spatialRenderer.cameraBackgroundEnabled = false
-        statusText.text = message
+        showStatusNotice(message)
         cameraActionButton.visibility = View.VISIBLE
         cameraActionButton.text = if (showSettings) {
             getString(R.string.camera_open_settings)

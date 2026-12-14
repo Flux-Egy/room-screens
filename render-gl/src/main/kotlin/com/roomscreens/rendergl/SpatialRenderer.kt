@@ -42,6 +42,7 @@ class SpatialRenderer(
     @Volatile var highlightedPanelId: String? = null
     @Volatile var showCentreCursor: Boolean = true
     @Volatile var dwellProgress: Float = 0f
+    @Volatile var dwellConfirmPulse: Float = 0f
     @Volatile var cursorHighlighted: Boolean = false
     @Volatile var sensorHeadPose: HeadPose? = null
     @Volatile var horizonLockEnabled: Boolean = true
@@ -152,7 +153,7 @@ class SpatialRenderer(
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES30.glClearColor(0.05f, 0.08f, 0.14f, 1f)
+        GLES30.glClearColor(0.06f, 0.06f, 0.07f, 1f)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
 
@@ -273,10 +274,12 @@ class SpatialRenderer(
         val uvLoc = GLES30.glGetAttribLocation(cursorProgram, "aTexCoord")
         val aspectLoc = GLES30.glGetUniformLocation(cursorProgram, "uAspect")
         val progressLoc = GLES30.glGetUniformLocation(cursorProgram, "uDwellProgress")
+        val pulseLoc = GLES30.glGetUniformLocation(cursorProgram, "uConfirmPulse")
         val hiLoc = GLES30.glGetUniformLocation(cursorProgram, "uHighlighted")
 
         GLES30.glUniform1f(aspectLoc, aspect)
         GLES30.glUniform1f(progressLoc, dwellProgress.coerceIn(0f, 1f))
+        GLES30.glUniform1f(pulseLoc, dwellConfirmPulse.coerceIn(0f, 1f))
         GLES30.glUniform1f(hiLoc, if (cursorHighlighted) 1.0f else 0.0f)
 
         fullScreenQuad.position(0)
@@ -517,20 +520,24 @@ class SpatialRenderer(
             handleTinted: Boolean = false,
             sharedScreenBadge: Boolean = false,
             enlargeHint: Boolean = false,
+            isPlaying: Boolean = false,
         ): Bitmap {
             val w = 768
-            val h = 432
+            val h = 500
+            val cardBottom = h - 78f
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
+
+            // Reference frosted neutral-gray card (never navy blue)
             val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (isHighlighted) Color.argb(238, 28, 56, 94) else Color.argb(226, 18, 28, 44)
+                color = if (isHighlighted) Color.argb(232, 46, 46, 52) else Color.argb(220, 34, 34, 38)
             }
             val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = if (isHighlighted) 8f else 5f
-                color = if (isHighlighted) Color.rgb(96, 205, 255) else Color.rgb(120, 145, 180)
+                strokeWidth = if (isHighlighted) 4f else 2.5f
+                color = if (isHighlighted) Color.argb(200, 255, 255, 255) else Color.argb(110, 255, 255, 255)
             }
-            val rect = RectF(10f, 10f, w - 10f, h - 10f)
+            val rect = RectF(10f, 10f, w - 10f, cardBottom)
             canvas.drawRoundRect(rect, 28f, 28f, bgPaint)
             canvas.drawRoundRect(rect, 28f, 28f, borderPaint)
 
@@ -538,49 +545,86 @@ class SpatialRenderer(
                 val badgeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(198, 40, 40) }
                 val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.WHITE
-                    textSize = 24f
+                    textSize = 22f
                     isFakeBoldText = true
                 }
-                canvas.drawRoundRect(RectF(w - 260f, 24f, w - 28f, 68f), 14f, 14f, badgeBg)
-                canvas.drawText("SHARED SCREEN", w - 242f, 54f, badgeText)
+                canvas.drawRoundRect(RectF(w - 246f, 24f, w - 26f, 64f), 14f, 14f, badgeBg)
+                canvas.drawText("SHARED SCREEN", w - 228f, 52f, badgeText)
             }
 
             val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
-                textSize = 40f
+                textSize = 38f
                 isFakeBoldText = true
             }
             val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(212, 228, 245)
-                textSize = 28f
+                color = Color.argb(220, 235, 235, 240)
+                textSize = 26f
             }
-            canvas.drawText(title, 44f, 114f, titlePaint)
+            canvas.drawText(title, 40f, 104f, titlePaint)
             if (enlargeHint) {
                 val warnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.rgb(255, 213, 79)
-                    textSize = 32f
+                    textSize = 30f
                     isFakeBoldText = true
                 }
-                canvas.drawText("Enlarge panel to read text", 44f, 200f, warnPaint)
+                canvas.drawText("Enlarge panel to read text", 40f, 190f, warnPaint)
             } else {
-                canvas.drawText(subtitle, 44f, 185f, bodyPaint)
-                canvas.drawText("Activations: $tapCount", 44f, 255f, bodyPaint)
+                canvas.drawText(subtitle, 40f, 174f, bodyPaint)
+                canvas.drawText("Activations: $tapCount", 40f, 240f, bodyPaint)
             }
 
-            // Bottom handle bar (tints pink when pinched per F-04 / R-11)
+            // Reference attached bottom frosted control pill directly below the window (03.mp4 / 06.mp4 / 07.mp4)
+            val pillRect = RectF(w * 0.20f, cardBottom + 10f, w * 0.80f, cardBottom + 54f)
+            val pillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(185, 38, 38, 42) }
+            val pillStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 2f
+                color = Color.argb(90, 255, 255, 255)
+            }
+            canvas.drawRoundRect(pillRect, 22f, 22f, pillBg)
+            canvas.drawRoundRect(pillRect, 22f, 22f, pillStroke)
+
+            val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 22f
+                textAlign = Paint.Align.CENTER
+            }
+            val cy = pillRect.centerY() + 7f
+            val icons = listOf("↺", if (isPlaying) "⏸" else "▶", "↻", "🔊", "⤢", "✕")
+            val step = (pillRect.width() - 40f) / (icons.size - 1)
+            icons.forEachIndexed { idx, glyph ->
+                val ix = pillRect.left + 20f + idx * step
+                if (idx == 1) {
+                    val activeCircle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(240, 255, 255, 255) }
+                    canvas.drawCircle(ix, pillRect.centerY(), 17f, activeCircle)
+                    iconPaint.color = Color.rgb(24, 24, 28)
+                    canvas.drawText(glyph, ix, cy, iconPaint)
+                    iconPaint.color = Color.WHITE
+                } else if (idx == icons.lastIndex) {
+                    iconPaint.color = Color.rgb(255, 110, 110)
+                    canvas.drawText(glyph, ix, cy, iconPaint)
+                    iconPaint.color = Color.WHITE
+                } else {
+                    canvas.drawText(glyph, ix, cy, iconPaint)
+                }
+            }
+
+            // Bottom centre handle pill (white by default, pink when pinched per 07.mp4 00:04)
             val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (handleTinted) Color.rgb(255, 105, 180) else Color.WHITE
+                color = if (handleTinted) Color.rgb(255, 105, 180) else Color.argb(225, 255, 255, 255)
             }
-            canvas.drawRoundRect(RectF(w * 0.34f, h - 34f, w * 0.66f, h - 20f), 7f, 7f, handlePaint)
+            canvas.drawRoundRect(RectF(w * 0.40f, h - 14f, w * 0.60f, h - 5f), 5f, 5f, handlePaint)
 
-            // Bottom-right corner resize bracket (F-05)
+            // Bottom-right curved white corner resize L-bracket (F-05)
             val bracketPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(190, 215, 245)
-                strokeWidth = 6f
+                color = Color.argb(230, 255, 255, 255)
+                strokeWidth = 5f
+                strokeCap = Paint.Cap.ROUND
                 style = Paint.Style.STROKE
             }
-            canvas.drawLine(w - 48f, h - 22f, w - 22f, h - 22f, bracketPaint)
-            canvas.drawLine(w - 22f, h - 48f, w - 22f, h - 22f, bracketPaint)
+            canvas.drawLine(w - 44f, cardBottom - 6f, w - 16f, cardBottom - 6f, bracketPaint)
+            canvas.drawLine(w - 16f, cardBottom - 34f, w - 16f, cardBottom - 6f, bracketPaint)
             return bmp
         }
 
@@ -622,8 +666,8 @@ class SpatialRenderer(
             in vec2 vTexCoord;
             out vec4 fragColor;
             void main() {
-                vec3 bottom = vec3(0.06, 0.09, 0.16);
-                vec3 top = vec3(0.14, 0.22, 0.36);
+                vec3 bottom = vec3(0.08, 0.08, 0.09);
+                vec3 top = vec3(0.14, 0.14, 0.16);
                 fragColor = vec4(mix(bottom, top, vTexCoord.y), 1.0);
             }
         """
@@ -667,39 +711,43 @@ class SpatialRenderer(
             }
         """
 
-        // High-contrast centre cursor with dark halo, crisp white ring, and pie-slice dwell fill (R-05, R-07)
+        // Reference centre white circle cursor with radial dwell fill and confirmation pulse (02.mp4 00:12-00:23)
         private const val CURSOR_FRAGMENT_SHADER = """#version 300 es
             precision mediump float;
             uniform float uAspect;
             uniform float uDwellProgress;
+            uniform float uConfirmPulse;
             uniform float uHighlighted;
             in vec2 vTexCoord;
             out vec4 fragColor;
             void main() {
                 vec2 d = (vTexCoord - vec2(0.5)) * vec2(uAspect, 1.0);
                 float dist = length(d);
-                float outerHalo = 0.026;
-                float ringOuter = 0.021;
-                float ringInner = 0.015;
+                float pulseExpand = uConfirmPulse * 0.012;
+                float outerHalo = 0.024 + pulseExpand;
+                float ringOuter = 0.019 + pulseExpand * 0.6;
+                float ringInner = 0.014;
                 if (dist > outerHalo) {
                     discard;
                 }
-                // Pie slice angle starting at top (12 o'clock) clockwise
+                if (uConfirmPulse > 0.05 && dist > ringInner && dist <= outerHalo) {
+                    fragColor = vec4(1.0, 1.0, 1.0, uConfirmPulse * 0.90);
+                    return;
+                }
                 float angle = atan(d.x, d.y);
                 float normAngle = mod(angle + 6.2831853, 6.2831853) / 6.2831853;
                 if (dist < ringInner) {
                     if (uDwellProgress > 0.01 && normAngle <= uDwellProgress) {
-                        fragColor = vec4(0.25, 0.85, 1.0, 0.92);
-                    } else if (dist < 0.004) {
                         fragColor = vec4(1.0, 1.0, 1.0, 0.95);
+                    } else if (dist < 0.004) {
+                        fragColor = vec4(1.0, 1.0, 1.0, 0.85);
                     } else {
-                        discard;
+                        fragColor = vec4(1.0, 1.0, 1.0, 0.28 + 0.14 * uHighlighted);
                     }
                 } else if (dist <= ringOuter) {
-                    vec3 ringColor = mix(vec3(1.0, 1.0, 1.0), vec3(0.35, 0.92, 1.0), uHighlighted);
-                    fragColor = vec4(ringColor, 0.98);
+                    fragColor = vec4(1.0, 1.0, 1.0, mix(0.85, 1.0, uHighlighted));
                 } else {
-                    fragColor = vec4(0.0, 0.0, 0.0, 0.72);
+                    fragColor = vec4(0.0, 0.0, 0.0, 0.45);
                 }
             }
         """

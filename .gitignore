@@ -32,3 +32,15 @@ evidence/**/*.mp4
 evidence/**/*.mkv
 evidence/**/*.webm
 !evidence/**/.gitkeep
+
+# Addendum Section 9: NEVER commit reference videos, archives, extracted frames, or side-by-side comparisons
+fidelity-local/
+**/fidelity-local/
+reference-frames/
+comparisons/
+*reference*.zip
+vr-reference-videos*.zip
+*.mp4
+*.mov
+*-side-by-side*.png
+

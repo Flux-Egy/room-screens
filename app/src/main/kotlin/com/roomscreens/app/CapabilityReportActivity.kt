@@ -40,7 +40,7 @@ class CapabilityReportActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFF0B1220.toInt())
+            setBackgroundColor(0xFF141418.toInt())
             setPadding(24, 24, 24, 24)
         }
 

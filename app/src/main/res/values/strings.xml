@@ -5,8 +5,9 @@
     <string name="camera_rationale_message">Room Screens uses the rear camera to show your room behind floating panels. If you decline, a solid gradient background is shown and touch or gaze still work.</string>
     <string name="camera_rationale_allow">Allow camera</string>
     <string name="camera_rationale_decline">Use gradient instead</string>
-    <string name="camera_denied_banner">Room view is off (camera permission not granted). Touch look and panels remain active.</string>
-    <string name="camera_unavailable_banner">Room view is off (rear camera unavailable). Using gradient background.</string>
+    <string name="camera_denied_banner">Room view is off (camera permission not granted). Touch look, gaze and gamepad remain active.</string>
+    <string name="camera_unavailable_banner">Camera covered or unavailable: hand tracking is off. Gaze and gamepad remain active.</string>
+    <string name="viewer_camera_blocked_notice">Viewer camera blocked: hand tracking is off. Using panorama environment, gaze, and gamepad.</string>
     <string name="no_rotation_sensor_banner">Rotation sensor unavailable: using touch-look mode.</string>
     <string name="camera_open_settings">App Settings</string>
     <string name="camera_enable_button">Enable Camera</string>
