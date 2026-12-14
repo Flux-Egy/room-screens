@@ -52,4 +52,9 @@
     <string name="monoscopic_passthrough_chip">عرض كاميرا أحادي (Monoscopic)</string>
     <string name="comfort_dialog_title">الوضع المجسّم والنظارة والراحة</string>
     <string name="stereo_flat_escape_notice">تم الرجوع إلى الوضع المسطّح للراحة.</string>
+    <string name="mirror_tap_accessibility_label">نقرة اختيارية للشاشة المشتركة</string>
+    <string name="mirror_tap_accessibility_description">إرسال نقرة مفردة اختيارية للوحة الشاشة المشتركة فقط، دون قراءة محتوى التطبيقات أو إدخال نص.</string>
+    <string name="mirror_consent_denied">تم رفض إذن مشاركة الشاشة. تم إغلاق لوحة المرآة.</string>
+    <string name="remote_pc_title">شاشة الحاسوب (شاشة مشتركة)</string>
+    <string name="external_apps_button">مشغلات خارجية</string>
 </resources>

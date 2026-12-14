@@ -3,6 +3,9 @@
 
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Rear camera and sensors are optional at install time so the app degrades cleanly (section 2.3 & 17) -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -16,13 +19,17 @@
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>
+        <package android:name="com.movtery.zalithlauncher" />
+        <package android:name="com.movtery.zalithlauncher.v2" />
+        <package android:name="com.winlator" />
     </queries>
 
     <application
         android:allowBackup="false"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.RoomScreens">
+        android:theme="@style/Theme.RoomScreens"
+        android:usesCleartextTraffic="true">
 
         <activity
             android:name=".MainActivity"
@@ -34,6 +41,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
         <activity
             android:name=".CapabilityReportActivity"
             android:exported="false"
@@ -43,5 +51,23 @@
             android:name=".ViewerSetupWizardActivity"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />
+
+        <service
+            android:name="com.roomscreens.contentmirror.ScreenMirrorForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <service
+            android:name="com.roomscreens.contentmirror.MirrorTapAccessibilityService"
+            android:exported="false"
+            android:label="@string/mirror_tap_accessibility_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/mirror_tap_accessibility" />
+        </service>
     </application>
 </manifest>

@@ -14,11 +14,14 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -27,13 +30,24 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.roomscreens.capability.ThermalGovernor
 import com.roomscreens.capability.ThermalLevel
 import com.roomscreens.contentmedia.MediaPanelController
+import com.roomscreens.contentmirror.ExternalAppLauncher
+import com.roomscreens.contentmirror.MirrorSessionController
+import com.roomscreens.contentmirror.MirrorTapAccessibilityService
+import com.roomscreens.contentmirror.ScreenMirrorForegroundService
+import com.roomscreens.contentremote.RemotePcClient
+import com.roomscreens.contentremote.RemotePcPairingInfo
+import com.roomscreens.contentremote.RemotePcState
 import com.roomscreens.contentweb.WebPanelController
 import com.roomscreens.environments.AmbientAudioController
 import com.roomscreens.environments.EnvironmentScene
 import com.roomscreens.environments.ProceduralPanoramaGenerator
+import com.roomscreens.games.BackroomsGame
+import com.roomscreens.games.CubesPuzzleGame
+import com.roomscreens.games.IslandDefenseGame
 import com.roomscreens.inputcamera.CameraPassthroughSource
 import com.roomscreens.inputcamera.CameraState
 import com.roomscreens.inputgaze.DwellConfig
@@ -42,6 +56,8 @@ import com.roomscreens.inputgaze.HeadPoseSensor
 import com.roomscreens.inputhand.HandTrackerSettings
 import com.roomscreens.inputhand.HandTrackerStatus
 import com.roomscreens.inputhand.MediaPipeHandTracker
+import com.roomscreens.inputpad.GamepadAction
+import com.roomscreens.inputpad.GamepadController
 import com.roomscreens.rendergl.SpatialGlSurfaceView
 import com.roomscreens.rendergl.SpatialRenderer
 import com.roomscreens.spatial.AddPanelResult
@@ -113,6 +129,14 @@ class MainActivity : AppCompatActivity() {
     private val thermalGovernor = ThermalGovernor()
     private val ambientAudio = AmbientAudioController()
     private val handGestureEngine = HandGestureEngine()
+    private val gamepadController = GamepadController()
+    private val backroomsGame = BackroomsGame()
+    private val cubesGame = CubesPuzzleGame()
+    private val islandGame = IslandDefenseGame()
+    private var mirrorController: MirrorSessionController? = null
+    private var mirrorImageView: ImageView? = null
+    private var remotePcClient: RemotePcClient? = null
+    private var remotePcImageView: ImageView? = null
     private var handTrackerSettings = HandTrackerSettings()
     private var handTrackingRequested = false
     @Volatile private var latestHandPosture: HandPosture = HandPosture.NONE
@@ -186,6 +210,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val mirrorConsentLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == RESULT_OK && data != null) {
+            startMirrorSession(result.resultCode, data)
+        } else {
+            statusText.text = getString(R.string.mirror_consent_denied)
+            closePanel("mirror-panel")
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -208,6 +244,7 @@ class MainActivity : AppCompatActivity() {
 
         restoreOrSeedPanels()
         restoreViewerProfile()
+        cubesGame.restoreUnlockedLevel(getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getInt("cubes_unlocked", 1))
         wireHudAndLauncher()
         wirePanelChrome()
         wireKeyboard()
@@ -256,9 +293,83 @@ class MainActivity : AppCompatActivity() {
         webControllers.clear()
         mediaControllers.values.forEach { it.release() }
         mediaControllers.clear()
+        mirrorController?.stop()
+        remotePcClient?.disconnect()
         ambientAudio.stop()
         cameraSource.release()
         super.onDestroy()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val action = gamepadController.mapKeyDown(event.keyCode)
+            if (action != null) {
+                inputArbitrator.reportGamepad(System.currentTimeMillis())
+                handleGamepadAction(action)
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        val analog = gamepadController.mapMotionEvent(event)
+        if (analog.pointerMoveX != 0f || analog.pointerMoveY != 0f || analog.resizeDeltaDeg != 0f) {
+            inputArbitrator.reportGamepad(System.currentTimeMillis())
+            glView.spatialRenderer.touchLook.onDrag(-analog.pointerMoveX * 14f, -analog.pointerMoveY * 14f)
+            if (analog.resizeDeltaDeg != 0f) {
+                sceneGraph.focusedPanelId?.let { id ->
+                    val p = sceneGraph.getPanel(id)
+                    if (p != null) {
+                        sceneGraph.resizePanel(id, p.widthDeg + analog.resizeDeltaDeg)
+                        syncPanelsToRenderer()
+                    }
+                }
+            }
+            return true
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    private fun handleGamepadAction(action: GamepadAction) {
+        when (action) {
+            GamepadAction.TOGGLE_LAUNCHER -> {
+                launcherOverlay.visibility = if (launcherOverlay.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            }
+            GamepadAction.ROTATE_OR_PREV_PAGE -> {
+                if (launcherOverlay.visibility == View.VISIBLE) {
+                    launcherOverlay.switchPage(-1)
+                } else if (activeOverlayPanelId == "game-cubes") {
+                    cubesGame.rotatePiece(clockwise = false)
+                }
+            }
+            GamepadAction.ROTATE_OR_NEXT_PAGE -> {
+                if (launcherOverlay.visibility == View.VISIBLE) {
+                    launcherOverlay.switchPage(1)
+                } else if (activeOverlayPanelId == "game-cubes") {
+                    cubesGame.rotatePiece(clockwise = true)
+                }
+            }
+            GamepadAction.CONFIRM -> {
+                if (activeOverlayPanelId == "game-backrooms") {
+                    backroomsGame.pressConfirmX()
+                } else {
+                    sceneGraph.focusedPanelId?.let { activatePanel(it) }
+                }
+            }
+            GamepadAction.BACK -> {
+                if (launcherOverlay.visibility == View.VISIBLE) {
+                    launcherOverlay.visibility = View.GONE
+                } else if (focusedPanelContainer.visibility == View.VISIBLE) {
+                    focusedPanelContainer.visibility = View.GONE
+                    activeOverlayPanelId = null
+                }
+            }
+            GamepadAction.DPAD_LEFT -> if (activeOverlayPanelId == "game-backrooms") backroomsGame.move(-1, 0) else glView.spatialRenderer.touchLook.onDrag(40f, 0f)
+            GamepadAction.DPAD_RIGHT -> if (activeOverlayPanelId == "game-backrooms") backroomsGame.move(1, 0) else glView.spatialRenderer.touchLook.onDrag(-40f, 0f)
+            GamepadAction.DPAD_UP -> if (activeOverlayPanelId == "game-backrooms") backroomsGame.move(0, -1) else glView.spatialRenderer.touchLook.onDrag(0f, 30f)
+            GamepadAction.DPAD_DOWN -> if (activeOverlayPanelId == "game-backrooms") backroomsGame.move(0, 1) else glView.spatialRenderer.touchLook.onDrag(0f, -30f)
+        }
     }
 
     private fun bindViews() {
@@ -339,6 +450,7 @@ class MainActivity : AppCompatActivity() {
                 putExtra(CapabilityReportActivity.EXTRA_MAX_TEX_SIZE, glView.spatialRenderer.maxTextureSize)
                 putExtra(CapabilityReportActivity.EXTRA_HAND_DELEGATE, handTracker.activeDelegateName)
                 putExtra(CapabilityReportActivity.EXTRA_HAND_MS, handTracker.averageInferenceMs() ?: -1f)
+                putExtra(CapabilityReportActivity.EXTRA_FGS_STATE, if (ScreenMirrorForegroundService.isRunning) "running (mediaProjection)" else "stopped")
                 putExtra(CapabilityReportActivity.EXTRA_STEREO_ENABLED, glView.spatialRenderer.stereoEnabled)
                 putExtra(CapabilityReportActivity.EXTRA_VIEWER_PROFILE, activeViewerProfile.name)
                 putExtra(CapabilityReportActivity.EXTRA_VIEWER_CALIBRATED, activeViewerProfile.calibrated)
@@ -393,10 +505,161 @@ class MainActivity : AppCompatActivity() {
             "roblox_web" -> spawnOrFocusWebPanel("roblox", "Roblox (WebView)", "https://www.roblox.com")
             "crazygames_web" -> spawnOrFocusWebPanel("crazygames", "CrazyGames (WebView)", "https://www.crazygames.com")
             "gallery" -> spawnOrFocusGalleryPanel()
-            else -> {
-                Toast.makeText(this, "${item.label} arrives in Phase 6.", Toast.LENGTH_SHORT).show()
-            }
+            "game_backrooms" -> openOwnGamePanel("game-backrooms", "Backrooms", PanelContentType.GAME_BACKROOMS)
+            "game_cubes" -> openOwnGamePanel("game-cubes", "مكعبات / Cubes", PanelContentType.GAME_CUBES)
+            "game_island" -> openOwnGamePanel("game-island", "The Island", PanelContentType.GAME_ISLAND)
+            "mirror_screen" -> requestMirrorPanel()
+            "remote_pc" -> showRemotePcPairingDialog()
+            else -> showExternalAppsDialog()
         }
+    }
+
+    private fun openOwnGamePanel(id: String, title: String, type: PanelContentType) {
+        val added = tryAddPanel(id, title, type, "", 62f) ?: return
+        syncPanelsToRenderer()
+        openFocusedOverlay(added.id)
+        panelBottomBar.visibility = View.GONE
+        val gameView = when (type) {
+            PanelContentType.GAME_BACKROOMS -> OwnGamePanelFactory.createBackroomsView(this, backroomsGame)
+            PanelContentType.GAME_CUBES -> OwnGamePanelFactory.createCubesView(this, cubesGame) { unlocked ->
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putInt("cubes_unlocked", unlocked).apply()
+            }
+            PanelContentType.GAME_ISLAND -> OwnGamePanelFactory.createIslandView(this, islandGame)
+            else -> View(this)
+        }
+        attachToPanelSlot(gameView)
+    }
+
+    private fun requestMirrorPanel() {
+        val added = tryAddPanel("mirror-panel", "Mirror (Shared Screen)", PanelContentType.MIRROR, "", 56f, isSharedScreen = true) ?: return
+        syncPanelsToRenderer()
+        openFocusedOverlay(added.id)
+        panelBottomBar.visibility = View.GONE
+        val ctrl = mirrorController ?: MirrorSessionController(
+            context = this,
+            onFrame = { bmp ->
+                runOnUiThread { mirrorImageView?.setImageBitmap(bmp) }
+            },
+            onStopped = { reason ->
+                runOnUiThread {
+                    statusText.text = reason
+                    if (activeOverlayPanelId == "mirror-panel") {
+                        focusedPanelContainer.visibility = View.GONE
+                        activeOverlayPanelId = null
+                    }
+                    sceneGraph.removePanel("mirror-panel")
+                    glView.spatialRenderer.removePanelTexture("mirror-panel")
+                    syncPanelsToRenderer()
+                }
+            },
+        ).also { mirrorController = it }
+        mirrorConsentLauncher.launch(ctrl.createConsentIntent())
+    }
+
+    private fun startMirrorSession(resultCode: Int, data: Intent) {
+        val img = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        mirrorImageView = img
+        val wrapper = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val note = TextView(this).apply {
+            text = if (MirrorTapAccessibilityService.tapThroughEnabled) {
+                "SHARED SCREEN • Optional single-tap accessibility active (tap-through only)"
+            } else {
+                "SHARED SCREEN • Watch-only mirror (MediaProjection). Optional tap-through is OFF."
+            }
+            setTextColor(0xFFFFE082.toInt())
+            textSize = 11f
+            setPadding(8, 4, 8, 4)
+        }
+        wrapper.addView(note)
+        wrapper.addView(img, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        attachToPanelSlot(wrapper)
+        mirrorController?.startForegroundAndProjection(resultCode, data)
+    }
+
+    private fun showRemotePcPairingDialog() {
+        val input = EditText(this).apply {
+            hint = "Paste QR JSON or host:port:token (e.g. 192.168.1.42:48291:token)"
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.remote_pc_title)
+            .setMessage("Run tools/pc-host/pc_host.py on your PC on the same LAN, then paste its QR JSON or manual host:port:token code.")
+            .setView(input)
+            .setPositiveButton("Connect") { _, _ ->
+                val info = RemotePcPairingInfo.parseQrOrManual(input.text.toString())
+                if (info == null) {
+                    Toast.makeText(this, "Invalid pairing payload. Use QR JSON or host:port:token.", Toast.LENGTH_SHORT).show()
+                } else {
+                    connectRemotePc(info)
+                }
+            }
+            .setNeutralButton(R.string.external_apps_button) { _, _ ->
+                showExternalAppsDialog()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun connectRemotePc(info: RemotePcPairingInfo) {
+        val added = tryAddPanel("remote-pc", "PC Screen (Shared Screen)", PanelContentType.REMOTE_PC, info.streamUrl(), 72f, isSharedScreen = true) ?: return
+        syncPanelsToRenderer()
+        openFocusedOverlay(added.id)
+        panelBottomBar.visibility = View.GONE
+        val img = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        remotePcImageView = img
+        val statusLbl = TextView(this).apply {
+            text = "SHARED SCREEN • Connecting to LAN host ${info.host}:${info.port}..."
+            setTextColor(0xFF90CAF9.toInt())
+            textSize = 12f
+            setPadding(8, 6, 8, 6)
+        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(statusLbl)
+        box.addView(img, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        attachToPanelSlot(box)
+
+        val client = remotePcClient ?: RemotePcClient(
+            scope = lifecycleScope,
+            onFrame = { bmp -> runOnUiThread { remotePcImageView?.setImageBitmap(bmp) } },
+            onState = { st ->
+                runOnUiThread {
+                    when (st) {
+                        is RemotePcState.Connected -> statusLbl.text = "SHARED SCREEN • Connected to ${st.host} (first frame ${st.firstFrameMs} ms)"
+                        is RemotePcState.Unreachable -> {
+                            statusLbl.text = "Host ${st.host} unreachable (${st.reason}). Check LAN IP and retry."
+                            panelNoticeBar.visibility = View.VISIBLE
+                            panelNoticeText.text = "PC host unreachable on LAN (${st.reason})."
+                        }
+                        is RemotePcState.Connecting -> statusLbl.text = "SHARED SCREEN • Connecting to ${st.host}..."
+                        RemotePcState.Disconnected -> statusLbl.text = "SHARED SCREEN • Disconnected"
+                    }
+                }
+            },
+        ).also { remotePcClient = it }
+        client.connect(info)
+    }
+
+    private fun showExternalAppsDialog() {
+        val specs = listOf(ExternalAppLauncher.ZALITH_LAUNCHER_2, ExternalAppLauncher.WINLATOR)
+        val labels = specs.map { "${it.displayName} (Launch by Intent + Mirror Only)" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.external_apps_button)
+            .setItems(labels) { _, idx ->
+                val spec = specs[idx]
+                AlertDialog.Builder(this)
+                    .setTitle(spec.displayName)
+                    .setMessage(spec.honestNotice)
+                    .setPositiveButton("Launch App") { _, _ ->
+                        val intent = ExternalAppLauncher.findLaunchIntent(this, spec)
+                        if (intent != null) {
+                            startActivity(intent)
+                        } else {
+                            Toast.makeText(this, "${spec.displayName} is not installed on this device.", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
+            .show()
     }
 
     private fun spawnOrFocusWebPanel(
@@ -600,6 +863,7 @@ class MainActivity : AppCompatActivity() {
             if (stereoOn) "Switch to Flat Single-View Mode (escape hatch)" else "Enable Split-Screen VR MODE (uncalibrated=${!activeViewerProfile.calibrated})",
             "Horizon Lock: ${if (horizonOn) "ON" else "OFF"}",
             "Run 6-Step Viewer Setup Wizard",
+            "External Launchers (Zalith 2 / Winlator — Intent Only)",
             "Recenter Forward View",
         )
         AlertDialog.Builder(this)
@@ -613,7 +877,8 @@ class MainActivity : AppCompatActivity() {
                         glView.spatialRenderer.horizonLockEnabled = next
                     }
                     2 -> viewerWizardLauncher.launch(Intent(this, ViewerSetupWizardActivity::class.java))
-                    3 -> recenterButton.performClick()
+                    3 -> showExternalAppsDialog()
+                    4 -> recenterButton.performClick()
                 }
             }
             .show()
@@ -733,6 +998,8 @@ class MainActivity : AppCompatActivity() {
     private fun closePanel(panelId: String) {
         webControllers.remove(panelId)?.destroy()
         mediaControllers.remove(panelId)?.release()
+        if (panelId == "mirror-panel") mirrorController?.stop()
+        if (panelId == "remote-pc") remotePcClient?.disconnect()
         sceneGraph.removePanel(panelId)
         glView.spatialRenderer.removePanelTexture(panelId)
         if (activeOverlayPanelId == panelId) {
@@ -751,6 +1018,7 @@ class MainActivity : AppCompatActivity() {
         type: PanelContentType,
         uri: String,
         widthDeg: Float,
+        isSharedScreen: Boolean = false,
     ): PanelRecord? {
         return when (
             val res = sceneGraph.addPanel(
@@ -760,6 +1028,7 @@ class MainActivity : AppCompatActivity() {
                 sourceUri = uri,
                 headPose = glView.spatialRenderer.effectiveHeadPose(),
                 widthDeg = widthDeg,
+                isSharedScreen = isSharedScreen,
             )
         ) {
             is AddPanelResult.Added -> res.panel

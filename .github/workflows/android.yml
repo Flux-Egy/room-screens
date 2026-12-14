@@ -65,6 +65,9 @@ jobs:
           if [ -f tools/thermal_log.py ]; then
             python3 tools/thermal_log.py --self-test --output build/harness-output/thermal_selftest.csv
           fi
+          if [ -f tools/pc-host/pc_host.py ]; then
+            python3 tools/pc-host/pc_host.py --self-test > build/harness-output/pc_host_selftest.json
+          fi
           python3 tools/gate_report.py --output build/harness-output/GATES.generated.md --verify-against docs/GATES.md
 
       - name: Upload app-debug-apk artifact

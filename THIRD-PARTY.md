@@ -11,7 +11,7 @@ All libraries bundled into Room Screens use permissive open-source licenses (Apa
 | AndroidX Media3 (`media3-exoplayer`, `media3-ui`) | 1.5.1 | Apache-2.0 | Local video/audio playback panel |
 | AndroidX Browser & WebKit | 1.8.0 / 1.12.1 | Apache-2.0 | Custom Tabs OAuth fallback & WebView utilities |
 | ZXing Core (`com.google.zxing:core`) | 3.5.3 | Apache-2.0 | QR code parsing & generation |
-| MediaPipe Tasks Vision (`com.google.mediapipe:tasks-vision`) | 0.10.21 (added Phase 4) | Apache-2.0 | On-device hand landmark inference |
+| MediaPipe Tasks Vision (`com.google.mediapipe:tasks-vision`) + `hand_landmarker.task` | 0.10.21 / float16 v1 | Apache-2.0 | On-device hand landmark inference |
 | `org.json:json` | 20240303 | JSON License (permissive) | Pure-JVM persistence & replay harness JSON |
 | JUnit 4 / AndroidX Test / Espresso | 4.13.2 / 1.2.1 / 3.6.1 | EPL-1.0 / Apache-2.0 | Unit & instrumented tests (test scope only) |
 

@@ -52,4 +52,9 @@
     <string name="monoscopic_passthrough_chip">Monoscopic passthrough (single rear camera)</string>
     <string name="comfort_dialog_title">Stereo, Viewer &amp; Comfort</string>
     <string name="stereo_flat_escape_notice">Switched to flat single-view mode for comfort.</string>
+    <string name="mirror_tap_accessibility_label">Room Screens Optional Mirror Tap-Through</string>
+    <string name="mirror_tap_accessibility_description">Optional single-tap dispatch for watch-only shared-screen panels. Does not read window content or inject keys or text. Off by default and never required.</string>
+    <string name="mirror_consent_denied">Shared screen consent was declined. Mirror panel closed.</string>
+    <string name="remote_pc_title">Remote PC (Shared Screen)</string>
+    <string name="external_apps_button">External Launchers</string>
 </resources>
