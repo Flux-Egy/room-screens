@@ -25,5 +25,7 @@ android {
 dependencies {
     implementation(project(":core-spatial"))
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.camera.core)
+    implementation(libs.mediapipe.tasks.vision)
     testImplementation(libs.junit)
 }

@@ -36,4 +36,16 @@
     <string name="mic_button">🎤</string>
     <string name="phone_external_button">📱</string>
     <string name="go_button">Go</string>
+    <string name="hands_button">Hands</string>
+    <string name="hand_settings_title">Hand Tracking Settings</string>
+    <string name="hand_enable_label">Enable rear-camera hand tracking</string>
+    <string name="hand_skeleton_label">Show diagnostic joint skeleton</string>
+    <string name="hand_gpu_delegate_label">Try GPU delegate (falls back to CPU)</string>
+    <string name="hand_calibration_button">Reach Check</string>
+    <string name="hand_calibration_title">Hand Reach Check</string>
+    <string name="hand_reach_notice">Hand tracking sees hands inside the rear camera view at roughly 30 to 60 cm in normal room light. If a phone viewer covers the camera, hand tracking cannot work.</string>
+    <string name="hand_lost_chip">Hand lost — gaze pointer active</string>
+    <string name="hand_out_of_frame_hint">Move your hand into camera view</string>
+    <string name="thermal_severe_hand_stopped">Device thermal status is SEVERE: hand tracking was stopped to cool down.</string>
+    <string name="thermal_reenable_hands">Re-enable Hands</string>
 </resources>

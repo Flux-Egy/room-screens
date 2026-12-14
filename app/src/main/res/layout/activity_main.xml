@@ -10,6 +10,11 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <com.roomscreens.app.HandSkeletonOverlayView
+        android:id="@+id/handSkeletonOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
     <!-- Top status & quick actions bar -->
     <LinearLayout
         android:id="@+id/topHudBar"
@@ -60,6 +65,15 @@
             android:layout_width="wrap_content"
             android:layout_height="36dp"
             android:text="@string/environments_button"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/handsButton"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:text="@string/hands_button"
             android:textColor="#FFFFFF"
             android:textSize="11sp" />
 

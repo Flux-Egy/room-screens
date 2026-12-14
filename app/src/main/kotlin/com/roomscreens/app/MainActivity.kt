@@ -39,11 +39,20 @@ import com.roomscreens.inputcamera.CameraState
 import com.roomscreens.inputgaze.DwellConfig
 import com.roomscreens.inputgaze.DwellStateMachine
 import com.roomscreens.inputgaze.HeadPoseSensor
+import com.roomscreens.inputhand.HandTrackerSettings
+import com.roomscreens.inputhand.HandTrackerStatus
+import com.roomscreens.inputhand.MediaPipeHandTracker
 import com.roomscreens.rendergl.SpatialGlSurfaceView
 import com.roomscreens.rendergl.SpatialRenderer
 import com.roomscreens.spatial.AddPanelResult
 import com.roomscreens.spatial.EdgeMarker
+import com.roomscreens.spatial.HandGestureConfig
+import com.roomscreens.spatial.HandGestureEngine
+import com.roomscreens.spatial.HandGrabMode
+import com.roomscreens.spatial.HandInteractionTarget
+import com.roomscreens.spatial.HandPosture
 import com.roomscreens.spatial.InputArbitrator
+import com.roomscreens.spatial.LandmarkPoint
 import com.roomscreens.spatial.LayoutPersistence
 import com.roomscreens.spatial.PanelContentType
 import com.roomscreens.spatial.PanelRecord
@@ -53,10 +62,12 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
 
     private lateinit var glView: SpatialGlSurfaceView
+    private lateinit var handSkeletonOverlay: HandSkeletonOverlayView
     private lateinit var statusText: TextView
     private lateinit var cameraActionButton: Button
     private lateinit var launcherButton: Button
     private lateinit var environmentsButton: Button
+    private lateinit var handsButton: Button
     private lateinit var capabilityButton: Button
     private lateinit var recenterButton: Button
     private lateinit var edgeMarkersText: TextView
@@ -90,12 +101,18 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var cameraSource: CameraPassthroughSource
     private lateinit var headPoseSensor: HeadPoseSensor
+    private lateinit var handTracker: MediaPipeHandTracker
 
     private val sceneGraph = SceneGraph()
     private val dwellStateMachine = DwellStateMachine(DwellConfig(dwellDurationMs = 1200L, jitterGuardDeg = 0.3f))
     private val inputArbitrator = InputArbitrator()
     private val thermalGovernor = ThermalGovernor()
     private val ambientAudio = AmbientAudioController()
+    private val handGestureEngine = HandGestureEngine()
+    private var handTrackerSettings = HandTrackerSettings()
+    private var handTrackingRequested = false
+    @Volatile private var latestHandPosture: HandPosture = HandPosture.NONE
+    @Volatile private var tintedHandlePanelId: String? = null
 
     private val webControllers = mutableMapOf<String, WebPanelController>()
     private val mediaControllers = mutableMapOf<String, MediaPanelController>()
@@ -159,6 +176,18 @@ class MainActivity : AppCompatActivity() {
 
         cameraSource = CameraPassthroughSource(this)
         headPoseSensor = HeadPoseSensor(this)
+        handTracker = MediaPipeHandTracker(
+            context = this,
+            onLandmarks = { pts, ts -> handleHandLandmarks(pts, ts) },
+            onStatusChanged = { status ->
+                runOnUiThread {
+                    if (status is HandTrackerStatus.Failed) {
+                        handTrackingRequested = false
+                        statusText.text = status.reason
+                    }
+                }
+            },
+        )
 
         restoreOrSeedPanels()
         wireHudAndLauncher()
@@ -198,6 +227,7 @@ class MainActivity : AppCompatActivity() {
         persistPanels()
         headPoseSensor.stop()
         cameraSource.stop()
+        handTracker.stop()
         ambientAudio.stop()
         glView.onPause()
         super.onPause()
@@ -215,10 +245,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun bindViews() {
         glView = findViewById(R.id.spatialGlView)
+        handSkeletonOverlay = findViewById(R.id.handSkeletonOverlay)
         statusText = findViewById(R.id.statusText)
         cameraActionButton = findViewById(R.id.cameraActionButton)
         launcherButton = findViewById(R.id.launcherButton)
         environmentsButton = findViewById(R.id.environmentsButton)
+        handsButton = findViewById(R.id.handsButton)
         capabilityButton = findViewById(R.id.capabilityButton)
         recenterButton = findViewById(R.id.recenterButton)
         edgeMarkersText = findViewById(R.id.edgeMarkersText)
@@ -260,11 +292,29 @@ class MainActivity : AppCompatActivity() {
             inputArbitrator.reportTouch(System.currentTimeMillis())
             showEnvironmentPicker()
         }
+        handsButton.setOnClickListener {
+            inputArbitrator.reportTouch(System.currentTimeMillis())
+            HandSettingsDialog.show(
+                context = this,
+                currentlyEnabled = handTrackingRequested && handTracker.isEnabled(),
+                showSkeleton = handSkeletonOverlay.showDiagnosticSkeleton,
+                trackerSettings = handTrackerSettings,
+                gestureConfig = handGestureEngine.config,
+                currentPostureProvider = { latestHandPosture },
+            ) { enabled, showSkeleton, newSettings, newConfig ->
+                handSkeletonOverlay.showDiagnosticSkeleton = showSkeleton
+                handTrackerSettings = newSettings
+                handGestureEngine.config = newConfig
+                setHandTrackingEnabled(enabled)
+            }
+        }
         capabilityButton.setOnClickListener {
             val intent = Intent(this, CapabilityReportActivity::class.java).apply {
                 putExtra(CapabilityReportActivity.EXTRA_GPU_RENDERER, glView.spatialRenderer.gpuRendererString)
                 putExtra(CapabilityReportActivity.EXTRA_GLES_VERSION, glView.spatialRenderer.glesVersionString)
                 putExtra(CapabilityReportActivity.EXTRA_MAX_TEX_SIZE, glView.spatialRenderer.maxTextureSize)
+                putExtra(CapabilityReportActivity.EXTRA_HAND_DELEGATE, handTracker.activeDelegateName)
+                putExtra(CapabilityReportActivity.EXTRA_HAND_MS, handTracker.averageInferenceMs() ?: -1f)
                 putExtra(CapabilityReportActivity.EXTRA_STEREO_ENABLED, glView.spatialRenderer.stereoEnabled)
             }
             startActivity(intent)
@@ -545,7 +595,9 @@ class MainActivity : AppCompatActivity() {
             ambientAudio.stop()
             checkAndStartCamera()
         } else {
-            cameraSource.stop()
+            if (!handTrackingRequested) {
+                cameraSource.stop()
+            }
             glView.spatialRenderer.cameraBackgroundEnabled = false
             val bmp = ProceduralPanoramaGenerator.generate(scene)
             glView.spatialRenderer.updateEnvironmentBitmap(bmp)
@@ -658,7 +710,22 @@ class MainActivity : AppCompatActivity() {
                     if (id != sceneGraph.focusedPanelId) ctrl.pause()
                 }
             }
-            if (step.warnUserHot) {
+            if (handTracker.isEnabled()) {
+                handTracker.setTargetHz(step.handHz)
+            }
+            if (step.stopHandTracking && handTrackingRequested) {
+                handTrackingRequested = false
+                handTracker.stop()
+                statusText.text = getString(R.string.thermal_severe_hand_stopped)
+                AlertDialog.Builder(this)
+                    .setMessage(R.string.thermal_severe_hand_stopped)
+                    .setPositiveButton(R.string.thermal_reenable_hands) { _, _ ->
+                        thermalGovernor.userReenableHandTracking(System.currentTimeMillis(), readThermalLevel())
+                        setHandTrackingEnabled(true)
+                    }
+                    .setNegativeButton(android.R.string.ok, null)
+                    .show()
+            } else if (step.warnUserHot) {
                 statusText.text = getString(R.string.thermal_warning_hot)
             }
         }
@@ -754,6 +821,7 @@ class MainActivity : AppCompatActivity() {
                 subtitle = if (panel.isCurved) "${getString(R.string.test_panel_subtitle)} (curved ${panel.widthDeg.toInt()}°)" else getString(R.string.test_panel_subtitle),
                 tapCount = panelTapCounts[panel.id] ?: 0,
                 isHighlighted = panel.id == sceneGraph.focusedPanelId,
+                handleTinted = panel.id == tintedHandlePanelId,
                 sharedScreenBadge = panel.isSharedScreen,
                 enlargeHint = panel.needsEnlargeHint,
             )
@@ -787,11 +855,106 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun setHandTrackingEnabled(enabled: Boolean) {
+        handTrackingRequested = enabled
+        if (!enabled) {
+            handTracker.stop()
+            handGestureEngine.reset()
+            tintedHandlePanelId = null
+            latestHandPosture = HandPosture.NONE
+            handSkeletonOverlay.updateHand(null, com.roomscreens.spatial.HandGestureFrameOutput(), launcherOverlay.visibility == View.VISIBLE)
+            inputArbitrator.clearHand(System.currentTimeMillis())
+            if (!currentEnvironment.usesCamera) {
+                cameraSource.stop()
+            }
+            syncPanelsToRenderer()
+            return
+        }
+        if (!hasCameraPermission()) {
+            showCameraRationaleAndRequest()
+            return
+        }
+        val started = handTracker.start(handTrackerSettings)
+        if (started) {
+            handTracker.setTargetHz(thermalGovernor.currentStep.handHz.coerceAtLeast(10))
+            startCameraIfReady()
+        }
+    }
+
+    private fun handleHandLandmarks(points: List<LandmarkPoint>?, timestampMs: Long) {
+        val now = if (timestampMs > 0L) timestampMs else System.currentTimeMillis()
+        val focused = sceneGraph.focusedPanelId?.let { sceneGraph.getPanel(it) }
+        val target = if (points != null && focused != null) {
+            val tip = points[8]
+            val onHandle = tip.y > 0.72f && tip.x in 0.25f..0.75f
+            val onCorner = tip.y > 0.72f && tip.x > 0.75f
+            HandInteractionTarget(
+                panelId = focused.id,
+                onHandleBar = onHandle,
+                onCornerBracket = onCorner,
+            )
+        } else {
+            HandInteractionTarget()
+        }
+
+        val out = handGestureEngine.update(points, now, target)
+        latestHandPosture = out.posture
+
+        runOnUiThread {
+            handSkeletonOverlay.updateHand(points, out, launcherOverlay.visibility == View.VISIBLE)
+            if (out.handVisible) {
+                inputArbitrator.reportHand(System.currentTimeMillis())
+            } else if (out.fallBackToGaze) {
+                inputArbitrator.clearHand(System.currentTimeMillis())
+            }
+            if (out.showHandLostChip) {
+                Toast.makeText(this, R.string.hand_lost_chip, Toast.LENGTH_SHORT).show()
+            }
+            if (out.showOutOfFrameHint) {
+                Toast.makeText(this, R.string.hand_out_of_frame_hint, Toast.LENGTH_SHORT).show()
+            }
+            if (out.palmButtonToggledLauncher) {
+                launcherOverlay.visibility = if (launcherOverlay.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            }
+            val prevTint = tintedHandlePanelId
+            tintedHandlePanelId = if (out.handleTinted) out.grabbedPanelId else null
+            if (out.grabMode == HandGrabMode.HANDLE_MOVE && out.grabbedPanelId != null) {
+                val p = sceneGraph.getPanel(out.grabbedPanelId!!)
+                if (p != null) {
+                    sceneGraph.movePanel(
+                        id = p.id,
+                        newAzimuthDeg = p.pose.azimuthDeg + out.moveDeltaAzimuthDeg,
+                        newElevationDeg = p.pose.elevationDeg + out.moveDeltaElevationDeg,
+                        newDistanceM = p.pose.distanceMeters + out.moveDeltaDistanceM,
+                    )
+                    syncPanelsToRenderer()
+                }
+            } else if (out.grabMode == HandGrabMode.CORNER_RESIZE && out.grabbedPanelId != null) {
+                val p = sceneGraph.getPanel(out.grabbedPanelId!!)
+                if (p != null) {
+                    sceneGraph.resizePanel(p.id, p.widthDeg + out.resizeDeltaWidthDeg)
+                    syncPanelsToRenderer()
+                }
+            } else if (prevTint != tintedHandlePanelId) {
+                syncPanelsToRenderer()
+            }
+        }
+    }
+
     private fun startCameraIfReady() {
         val st = cameraSurfaceTexture ?: return
+        val analyzer: ((androidx.camera.core.ImageProxy) -> Unit)? =
+            if (handTrackingRequested && handTracker.isEnabled()) {
+                { image -> handTracker.processCameraFrame(image) }
+            } else {
+                null
+            }
+        val step = thermalGovernor.currentStep
         cameraSource.start(
             lifecycleOwner = this,
             surfaceTexture = st,
+            targetResolution = android.util.Size(step.cameraWidth, step.cameraHeight),
+            frameAnalyzer = analyzer,
             onStateChanged = { state ->
                 runOnUiThread {
                     when (state) {
