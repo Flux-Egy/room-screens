@@ -1,0 +1,101 @@
+name: Android build and tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build debug APK, unit tests, lint, and harnesses
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute artifact metadata
+        id: meta
+        run: |
+          SHA7=$(git rev-parse --short=7 HEAD)
+          echo "sha7=${SHA7}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Ensure Gradle wrapper is executable
+        run: chmod +x ./gradlew
+
+      - name: Assemble debug APK
+        run: ./gradlew --no-daemon clean assembleDebug
+
+      - name: Run JVM unit tests
+        run: ./gradlew --no-daemon test
+
+      - name: Run Android Lint
+        run: ./gradlew --no-daemon lint
+
+      - name: Run string guard and offline harnesses
+        run: |
+          mkdir -p build/harness-output
+          python3 tools/strings_guard.py --output build/harness-output/strings_guard.txt
+          python3 tools/frame_diff.py --self-test --output build/harness-output/frame_diff_selftest.json
+          if [ -f tools/pose_replay.py ]; then
+            python3 tools/pose_replay.py --output build/harness-output/pose_replay.json
+          fi
+          if [ -f tools/gesture_replay.py ]; then
+            python3 tools/gesture_replay.py --output build/harness-output/gesture_replay.json
+          fi
+          if [ -f tools/thermal_log.py ]; then
+            python3 tools/thermal_log.py --self-test --output build/harness-output/thermal_selftest.csv
+          fi
+          python3 tools/gate_report.py --output build/harness-output/GATES.generated.md --verify-against docs/GATES.md
+
+      - name: Upload app-debug-apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: room-screens-app-debug-apk-${{ steps.meta.outputs.sha7 }}-${{ github.run_number }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload test-reports artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: room-screens-test-reports-${{ steps.meta.outputs.sha7 }}-${{ github.run_number }}
+          path: |
+            **/build/reports/tests/**
+            **/build/test-results/**/*.xml
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Upload lint-reports artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: room-screens-lint-reports-${{ steps.meta.outputs.sha7 }}-${{ github.run_number }}
+          path: |
+            **/build/reports/lint-results*
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Upload harness-output artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: room-screens-harness-output-${{ steps.meta.outputs.sha7 }}-${{ github.run_number }}
+          path: build/harness-output/**
+          retention-days: 30
+          if-no-files-found: error

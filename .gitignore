@@ -1,0 +1,34 @@
+# Gradle / Android build outputs
+.gradle/
+build/
+**/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+captures/
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# Signing & secrets (never commit)
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+secrets.properties
+
+# Python / tools caches
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Large captures (>10 MB should stay out of git per section 19.6)
+evidence/**/*.mp4
+evidence/**/*.mkv
+evidence/**/*.webm
+!evidence/**/.gitkeep

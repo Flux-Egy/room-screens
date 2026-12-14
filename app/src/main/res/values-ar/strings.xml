@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">شاشات الغرفة</string>
+    <string name="camera_rationale_title">الكاميرا الخلفية لعرض الغرفة</string>
+    <string name="camera_rationale_message">يستخدم التطبيق الكاميرا الخلفية لعرض غرفتك خلف اللوحات العائمة. عند الرفض تُعرض خلفية متدرجة ويبقى اللمس والنظر فعّالَين.</string>
+    <string name="camera_rationale_allow">السماح بالكاميرا</string>
+    <string name="camera_rationale_decline">استخدام خلفية متدرجة</string>
+    <string name="camera_denied_banner">عرض الغرفة متوقف (لم يُمنح إذن الكاميرا). اللمس واللوحات ما زالت تعمل.</string>
+    <string name="camera_unavailable_banner">عرض الغرفة متوقف (الكاميرا الخلفية غير متاحة). تُستخدم خلفية متدرجة.</string>
+    <string name="camera_open_settings">إعدادات التطبيق</string>
+    <string name="camera_enable_button">تشغيل الكاميرا</string>
+    <string name="recenter_button">إعادة التوسيط</string>
+    <string name="test_panel_title">شاشات الغرفة — لوحة المرحلة ١</string>
+    <string name="test_panel_subtitle">اسحب الخلفية للنظر • انقر على اللوحة للتفاعل</string>
+    <string name="status_camera_live">عرض الغرفة مباشر (الوضع المسطّح)</string>
+</resources>

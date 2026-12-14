@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Room Screens</string>
+    <string name="camera_rationale_title">Rear Camera for Room View</string>
+    <string name="camera_rationale_message">Room Screens uses the rear camera to show your room behind floating panels. If you decline, a solid gradient background is shown and touch or gaze still work.</string>
+    <string name="camera_rationale_allow">Allow camera</string>
+    <string name="camera_rationale_decline">Use gradient instead</string>
+    <string name="camera_denied_banner">Room view is off (camera permission not granted). Touch look and panels remain active.</string>
+    <string name="camera_unavailable_banner">Room view is off (rear camera unavailable). Using gradient background.</string>
+    <string name="camera_open_settings">App Settings</string>
+    <string name="camera_enable_button">Enable Camera</string>
+    <string name="recenter_button">Recenter</string>
+    <string name="test_panel_title">Room Screens — Phase 1 Panel</string>
+    <string name="test_panel_subtitle">Drag background to look • Tap panel to interact</string>
+    <string name="status_camera_live">Room view live (flat mode)</string>
+</resources>
