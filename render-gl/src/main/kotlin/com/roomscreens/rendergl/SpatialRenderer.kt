@@ -11,8 +11,10 @@ import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
 import android.opengl.Matrix
+import com.roomscreens.spatial.HeadPose
 import com.roomscreens.spatial.PanelRecord
 import com.roomscreens.spatial.RayPanelIntersection
+import com.roomscreens.spatial.SpatialConstants
 import com.roomscreens.spatial.TouchLookController
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -21,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -31,8 +34,14 @@ class SpatialRenderer(
     @Volatile var cameraBackgroundEnabled: Boolean = false
     @Volatile var stereoEnabled: Boolean = false
     @Volatile var verticalFovDeg: Float = 62f
+    @Volatile var curvatureStrength: Float = 1.0f
     @Volatile var activePanels: List<PanelRecord> = emptyList()
     @Volatile var highlightedPanelId: String? = null
+    @Volatile var showCentreCursor: Boolean = true
+    @Volatile var dwellProgress: Float = 0f
+    @Volatile var cursorHighlighted: Boolean = false
+    @Volatile var sensorHeadPose: HeadPose? = null
+    @Volatile var horizonLockEnabled: Boolean = true
     @Volatile var lastFrameTimeMs: Float = 16.6f
         private set
     @Volatile var gpuRendererString: String = "unknown"
@@ -50,6 +59,7 @@ class SpatialRenderer(
     private var oesProgram = 0
     private var gradientProgram = 0
     private var panelProgram = 0
+    private var cursorProgram = 0
 
     private var cameraTextureId = 0
     private var cameraSurfaceTexture: SurfaceTexture? = null
@@ -76,8 +86,33 @@ class SpatialRenderer(
         ),
     )
 
+    fun effectiveHeadPose(): HeadPose {
+        val sensor = sensorHeadPose
+        return if (sensor != null) {
+            HeadPose(
+                yawDeg = SpatialConstants.normalizeAngleDeg(sensor.yawDeg + touchLook.yawDeg),
+                pitchDeg = (sensor.pitchDeg + touchLook.pitchDeg).coerceIn(-85f, 85f),
+                rollDeg = if (horizonLockEnabled) 0f else sensor.rollDeg,
+                positionMeters = sensor.positionMeters,
+                timestampMs = sensor.timestampMs,
+            )
+        } else {
+            HeadPose(
+                yawDeg = touchLook.yawDeg,
+                pitchDeg = touchLook.pitchDeg,
+                rollDeg = 0f,
+                timestampMs = System.currentTimeMillis(),
+            )
+        }
+    }
+
     fun updatePanelBitmap(panelId: String, bitmap: Bitmap) {
         pendingBitmaps[panelId] = bitmap
+    }
+
+    fun removePanelTexture(panelId: String) {
+        pendingBitmaps.remove(panelId)
+        panelTextures.remove(panelId)
     }
 
     fun hitTestScreenTap(xPx: Float, yPx: Float): RayPanelIntersection.Hit? {
@@ -85,19 +120,22 @@ class SpatialRenderer(
         val ndcX = (2f * xPx / viewportWidth) - 1f
         val ndcY = 1f - (2f * yPx / viewportHeight)
         val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
+        val pose = effectiveHeadPose()
         val ray = RayPanelIntersection.screenNdcToRay(
             ndcX = ndcX,
             ndcY = ndcY,
             aspect = aspect,
             verticalFovDeg = verticalFovDeg,
-            yawDeg = touchLook.yawDeg,
-            pitchDeg = touchLook.pitchDeg,
+            yawDeg = pose.yawDeg,
+            pitchDeg = pose.pitchDeg,
         )
         var best: RayPanelIntersection.Hit? = null
+        var bestZ = Int.MIN_VALUE
         for (panel in activePanels) {
             val hit = RayPanelIntersection.intersect(ray, panel)
-            if (hit != null && (best == null || hit.distance < best.distance)) {
+            if (hit != null && (best == null || panel.zOrder > bestZ || (panel.zOrder == bestZ && hit.distance < best.distance))) {
                 best = hit
+                bestZ = panel.zOrder
             }
         }
         return best
@@ -117,6 +155,7 @@ class SpatialRenderer(
         oesProgram = buildProgram(BG_VERTEX_SHADER, OES_FRAGMENT_SHADER)
         gradientProgram = buildProgram(BG_VERTEX_SHADER, GRADIENT_FRAGMENT_SHADER)
         panelProgram = buildProgram(PANEL_VERTEX_SHADER, PANEL_FRAGMENT_SHADER)
+        cursorProgram = buildProgram(BG_VERTEX_SHADER, CURSOR_FRAGMENT_SHADER)
 
         cameraTextureId = createExternalTexture()
         val st = SurfaceTexture(cameraTextureId)
@@ -165,19 +204,52 @@ class SpatialRenderer(
         val aspect = vpW.toFloat() / vpH.coerceAtLeast(1).toFloat()
         Matrix.perspectiveM(projectionMatrix, 0, verticalFovDeg, aspect, 0.1f, 50f)
 
-        val lookRay = touchLook.forwardRay()
+        val pose = effectiveHeadPose()
+        val lookRay = pose.forwardRay()
+        val rollRad = Math.toRadians(pose.rollDeg.toDouble())
+        val upX = sin(rollRad).toFloat()
+        val upY = cos(rollRad).toFloat()
         Matrix.setLookAtM(
             viewMatrix,
             0,
             eyeOffsetX, 0f, 0f,
             eyeOffsetX + lookRay.x, lookRay.y, lookRay.z,
-            0f, 1f, 0f,
+            upX, upY, 0f,
         )
         Matrix.multiplyMM(vpMatrix, 0, projectionMatrix, 0, viewMatrix, 0)
 
         for (panel in activePanels.sortedBy { it.zOrder }) {
             drawPanel(panel)
         }
+
+        if (showCentreCursor) {
+            GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+            drawCentreCursor(aspect)
+        }
+    }
+
+    private fun drawCentreCursor(aspect: Float) {
+        GLES30.glUseProgram(cursorProgram)
+        val posLoc = GLES30.glGetAttribLocation(cursorProgram, "aPosition")
+        val uvLoc = GLES30.glGetAttribLocation(cursorProgram, "aTexCoord")
+        val aspectLoc = GLES30.glGetUniformLocation(cursorProgram, "uAspect")
+        val progressLoc = GLES30.glGetUniformLocation(cursorProgram, "uDwellProgress")
+        val hiLoc = GLES30.glGetUniformLocation(cursorProgram, "uHighlighted")
+
+        GLES30.glUniform1f(aspectLoc, aspect)
+        GLES30.glUniform1f(progressLoc, dwellProgress.coerceIn(0f, 1f))
+        GLES30.glUniform1f(hiLoc, if (cursorHighlighted) 1.0f else 0.0f)
+
+        fullScreenQuad.position(0)
+        GLES30.glEnableVertexAttribArray(posLoc)
+        GLES30.glVertexAttribPointer(posLoc, 2, GLES30.GL_FLOAT, false, 16, fullScreenQuad)
+        fullScreenQuad.position(2)
+        GLES30.glEnableVertexAttribArray(uvLoc)
+        GLES30.glVertexAttribPointer(uvLoc, 2, GLES30.GL_FLOAT, false, 16, fullScreenQuad)
+
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        GLES30.glDisableVertexAttribArray(posLoc)
+        GLES30.glDisableVertexAttribArray(uvLoc)
     }
 
     private fun drawCameraBackground() {
@@ -223,7 +295,7 @@ class SpatialRenderer(
 
     private fun drawPanel(panel: PanelRecord) {
         val texId = panelTextures[panel.id] ?: return
-        val mesh = buildPanelMesh(panel)
+        val mesh = buildPanelMesh(panel, curvatureStrength.coerceIn(0f, 1f))
 
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
@@ -256,7 +328,7 @@ class SpatialRenderer(
         GLES30.glDisableVertexAttribArray(uvLoc)
     }
 
-    private fun buildPanelMesh(panel: PanelRecord): FloatArray {
+    private fun buildPanelMesh(panel: PanelRecord, bendAmount: Float): FloatArray {
         val segments = panel.curveSegments
         val data = FloatArray((segments + 1) * 2 * 5)
         val r = panel.pose.distanceMeters
@@ -266,34 +338,38 @@ class SpatialRenderer(
         val halfH = panel.heightMeters / 2f
         val widthRad = Math.toRadians(panel.widthDeg.toDouble())
 
+        val cx = (r * cos(centerEl) * sin(centerAz)).toFloat()
+        val cy = (r * sin(centerEl)).toFloat()
+        val cz = (-r * cos(centerEl) * cos(centerAz)).toFloat()
+        val rightX = cos(centerAz).toFloat()
+        val rightZ = sin(centerAz).toFloat()
+
         var idx = 0
         for (i in 0..segments) {
             val u = i.toFloat() / segments.toFloat()
             val xLocal = (u - 0.5f) * 2f * halfW
+            val flatX = cx + xLocal * rightX
+            val flatZ = cz + xLocal * rightZ
+
             val px: Float
             val pz: Float
-            if (panel.isCurved) {
+            if (panel.isCurved && bendAmount > 0.01f) {
                 val az = centerAz + (u - 0.5f) * widthRad
-                px = (r * cos(centerEl) * sin(az)).toFloat()
-                pz = (-r * cos(centerEl) * cos(az)).toFloat()
+                val curvedX = (r * cos(centerEl) * sin(az)).toFloat()
+                val curvedZ = (-r * cos(centerEl) * cos(az)).toFloat()
+                px = flatX + (curvedX - flatX) * bendAmount
+                pz = flatZ + (curvedZ - flatZ) * bendAmount
             } else {
-                val cx = (r * cos(centerEl) * sin(centerAz)).toFloat()
-                val cz = (-r * cos(centerEl) * cos(centerAz)).toFloat()
-                val rightX = cos(centerAz).toFloat()
-                val rightZ = sin(centerAz).toFloat()
-                px = cx + xLocal * rightX
-                pz = cz + xLocal * rightZ
+                px = flatX
+                pz = flatZ
             }
-            val cy = (r * sin(centerEl)).toFloat()
 
-            // Top vertex (v = 0)
             data[idx++] = px
             data[idx++] = cy + halfH
             data[idx++] = pz
             data[idx++] = u
             data[idx++] = 0f
 
-            // Bottom vertex (v = 1)
             data[idx++] = px
             data[idx++] = cy - halfH
             data[idx++] = pz
@@ -369,39 +445,73 @@ class SpatialRenderer(
             subtitle: String,
             tapCount: Int,
             isHighlighted: Boolean,
+            handleTinted: Boolean = false,
+            sharedScreenBadge: Boolean = false,
+            enlargeHint: Boolean = false,
         ): Bitmap {
             val w = 768
             val h = 432
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
             val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (isHighlighted) Color.argb(235, 30, 58, 95) else Color.argb(225, 18, 28, 44)
+                color = if (isHighlighted) Color.argb(238, 28, 56, 94) else Color.argb(226, 18, 28, 44)
             }
             val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = 6f
-                color = if (isHighlighted) Color.rgb(96, 195, 255) else Color.rgb(120, 145, 180)
+                strokeWidth = if (isHighlighted) 8f else 5f
+                color = if (isHighlighted) Color.rgb(96, 205, 255) else Color.rgb(120, 145, 180)
             }
             val rect = RectF(10f, 10f, w - 10f, h - 10f)
             canvas.drawRoundRect(rect, 28f, 28f, bgPaint)
             canvas.drawRoundRect(rect, 28f, 28f, borderPaint)
 
+            if (sharedScreenBadge) {
+                val badgeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(198, 40, 40) }
+                val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE
+                    textSize = 24f
+                    isFakeBoldText = true
+                }
+                canvas.drawRoundRect(RectF(w - 260f, 24f, w - 28f, 68f), 14f, 14f, badgeBg)
+                canvas.drawText("SHARED SCREEN", w - 242f, 54f, badgeText)
+            }
+
             val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
-                textSize = 44f
+                textSize = 40f
                 isFakeBoldText = true
             }
             val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(210, 225, 240)
-                textSize = 30f
+                color = Color.rgb(212, 228, 245)
+                textSize = 28f
             }
+            canvas.drawText(title, 44f, 114f, titlePaint)
+            if (enlargeHint) {
+                val warnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(255, 213, 79)
+                    textSize = 32f
+                    isFakeBoldText = true
+                }
+                canvas.drawText("Enlarge panel to read text", 44f, 200f, warnPaint)
+            } else {
+                canvas.drawText(subtitle, 44f, 185f, bodyPaint)
+                canvas.drawText("Activations: $tapCount", 44f, 255f, bodyPaint)
+            }
+
+            // Bottom handle bar (tints pink when pinched per F-04 / R-11)
             val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
+                color = if (handleTinted) Color.rgb(255, 105, 180) else Color.WHITE
             }
-            canvas.drawText(title, 48f, 110f, titlePaint)
-            canvas.drawText(subtitle, 48f, 185f, bodyPaint)
-            canvas.drawText("Taps: $tapCount", 48f, 265f, bodyPaint)
             canvas.drawRoundRect(RectF(w * 0.34f, h - 34f, w * 0.66f, h - 20f), 7f, 7f, handlePaint)
+
+            // Bottom-right corner resize bracket (F-05)
+            val bracketPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(190, 215, 245)
+                strokeWidth = 6f
+                style = Paint.Style.STROKE
+            }
+            canvas.drawLine(w - 48f, h - 22f, w - 22f, h - 22f, bracketPaint)
+            canvas.drawLine(w - 22f, h - 48f, w - 22f, h - 22f, bracketPaint)
             return bmp
         }
 
@@ -460,6 +570,43 @@ class SpatialRenderer(
                 vec4 c = texture(uPanelTex, vTexCoord);
                 vec3 tint = mix(c.rgb, c.rgb + vec3(0.08, 0.12, 0.16), uHighlight);
                 fragColor = vec4(tint, c.a);
+            }
+        """
+
+        // High-contrast centre cursor with dark halo, crisp white ring, and pie-slice dwell fill (R-05, R-07)
+        private const val CURSOR_FRAGMENT_SHADER = """#version 300 es
+            precision mediump float;
+            uniform float uAspect;
+            uniform float uDwellProgress;
+            uniform float uHighlighted;
+            in vec2 vTexCoord;
+            out vec4 fragColor;
+            void main() {
+                vec2 d = (vTexCoord - vec2(0.5)) * vec2(uAspect, 1.0);
+                float dist = length(d);
+                float outerHalo = 0.026;
+                float ringOuter = 0.021;
+                float ringInner = 0.015;
+                if (dist > outerHalo) {
+                    discard;
+                }
+                // Pie slice angle starting at top (12 o'clock) clockwise
+                float angle = atan(d.x, d.y);
+                float normAngle = mod(angle + 6.2831853, 6.2831853) / 6.2831853;
+                if (dist < ringInner) {
+                    if (uDwellProgress > 0.01 && normAngle <= uDwellProgress) {
+                        fragColor = vec4(0.25, 0.85, 1.0, 0.92);
+                    } else if (dist < 0.004) {
+                        fragColor = vec4(1.0, 1.0, 1.0, 0.95);
+                    } else {
+                        discard;
+                    }
+                } else if (dist <= ringOuter) {
+                    vec3 ringColor = mix(vec3(1.0, 1.0, 1.0), vec3(0.35, 0.92, 1.0), uHighlighted);
+                    fragColor = vec4(ringColor, 0.98);
+                } else {
+                    fragColor = vec4(0.0, 0.0, 0.0, 0.72);
+                }
             }
         """
     }

@@ -1,0 +1,11 @@
+{"ts_ms": 0, "yaw_deg": 0.0, "pitch_deg": 0.0, "roll_deg": 0.0, "synthesised": true, "note": "enter center panel"}
+{"ts_ms": 200, "yaw_deg": 0.1, "pitch_deg": 0.0, "roll_deg": 0.0, "synthesised": true, "note": "steady dwell"}
+{"ts_ms": 500, "yaw_deg": -0.15, "pitch_deg": 0.1, "roll_deg": 0.0, "synthesised": true, "note": "small head tremor within 0.3 deg"}
+{"ts_ms": 900, "yaw_deg": 0.05, "pitch_deg": -0.05, "roll_deg": 0.0, "synthesised": true, "note": "approaching dwell"}
+{"ts_ms": 1200, "yaw_deg": 0.0, "pitch_deg": 0.0, "roll_deg": 0.0, "synthesised": true, "note": "dwell completes -> click fires"}
+{"ts_ms": 1400, "yaw_deg": 45.0, "pitch_deg": 0.0, "roll_deg": 0.0, "synthesised": true, "note": "turn 45 deg away"}
+{"ts_ms": 1600, "yaw_deg": 90.0, "pitch_deg": 0.0, "roll_deg": 0.0, "synthesised": true, "note": "turn 90 deg right (R-03 test)"}
+{"ts_ms": 1900, "yaw_deg": 0.0, "pitch_deg": 0.0, "roll_deg": 0.0, "synthesised": true, "note": "return to center panel -> re-enter"}
+{"ts_ms": 2500, "yaw_deg": 0.0, "pitch_deg": 0.0, "roll_deg": 0.0, "synthesised": true, "note": "partial dwell 600ms"}
+{"ts_ms": 2700, "yaw_deg": -50.0, "pitch_deg": 0.0, "roll_deg": 0.0, "synthesised": true, "note": "leave early -> cancel with no activation"}
+{"ts_ms": 3000, "yaw_deg": 0.0, "pitch_deg": 0.0, "roll_deg": 0.0, "synthesised": true, "note": "final return check"}

@@ -7,10 +7,16 @@
     <string name="camera_rationale_decline">Use gradient instead</string>
     <string name="camera_denied_banner">Room view is off (camera permission not granted). Touch look and panels remain active.</string>
     <string name="camera_unavailable_banner">Room view is off (rear camera unavailable). Using gradient background.</string>
+    <string name="no_rotation_sensor_banner">Rotation sensor unavailable: using touch-look mode.</string>
     <string name="camera_open_settings">App Settings</string>
     <string name="camera_enable_button">Enable Camera</string>
     <string name="recenter_button">Recenter</string>
-    <string name="test_panel_title">Room Screens — Phase 1 Panel</string>
-    <string name="test_panel_subtitle">Drag background to look • Tap panel to interact</string>
-    <string name="status_camera_live">Room view live (flat mode)</string>
+    <string name="arrange_in_front_button">Arrange in front</string>
+    <string name="add_panel_button">+ Panel</string>
+    <string name="close_panel_button">Close</string>
+    <string name="debug_angle_label">Debug angle</string>
+    <string name="test_panel_title">Room Screens Panel</string>
+    <string name="test_panel_subtitle">Look with gaze dwell or tap to interact</string>
+    <string name="status_camera_live">Room view live • Rotation anchored</string>
+    <string name="panel_cap_close_one">Close one panel</string>
 </resources>
