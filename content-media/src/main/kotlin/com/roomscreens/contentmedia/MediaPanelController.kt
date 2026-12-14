@@ -91,7 +91,7 @@ class MediaPanelController(
         return expanded
     }
 
-    fun createPlayerView(context: Context): PlayerView =
+    fun createPlayerView(context: Context): android.view.View =
         PlayerView(context).apply {
             this.player = this@MediaPanelController.player
             useController = false
