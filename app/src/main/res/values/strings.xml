@@ -11,6 +11,9 @@
     <string name="camera_open_settings">App Settings</string>
     <string name="camera_enable_button">Enable Camera</string>
     <string name="recenter_button">Recenter</string>
+    <string name="launcher_button">Launcher</string>
+    <string name="environments_button">Environments</string>
+    <string name="capability_button">Capabilities</string>
     <string name="arrange_in_front_button">Arrange in front</string>
     <string name="add_panel_button">+ Panel</string>
     <string name="close_panel_button">Close</string>
@@ -19,4 +22,18 @@
     <string name="test_panel_subtitle">Look with gaze dwell or tap to interact</string>
     <string name="status_camera_live">Room view live • Rotation anchored</string>
     <string name="panel_cap_close_one">Close one panel</string>
+    <string name="capability_report_title">Device Capability Report</string>
+    <string name="copy_report_button">Copy All</string>
+    <string name="copied_toast">Capability report copied to clipboard</string>
+    <string name="speech_unavailable_notice">Speech recognizer is not available on this device.</string>
+    <string name="gallery_empty_prompt">No video selected yet. Tap Choose Video to open the system media picker.</string>
+    <string name="choose_video_button">Choose Video</string>
+    <string name="open_in_phone_browser">Open in phone browser</string>
+    <string name="ambient_audio_toggle">Environment ambient audio (unverified)</string>
+    <string name="thermal_warning_hot">Device is getting warm. Hand tracking may throttle or pause to protect the device.</string>
+    <string name="url_hint">Enter URL or search</string>
+    <string name="keyboard_button">⌨</string>
+    <string name="mic_button">🎤</string>
+    <string name="phone_external_button">📱</string>
+    <string name="go_button">Go</string>
 </resources>

@@ -10,24 +10,27 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- Top status & quick actions bar -->
     <LinearLayout
         android:id="@+id/topHudBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
-        android:background="#AA0B1220"
+        android:background="#B80B1220"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="12dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="6dp">
+        android:paddingStart="10dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="4dp">
 
         <TextView
             android:id="@+id/statusText"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:text="@string/camera_denied_banner"
             android:textColor="#FFFFFF"
             android:textSize="12sp" />
@@ -36,56 +39,321 @@
             android:id="@+id/cameraActionButton"
             style="?android:attr/buttonBarButtonStyle"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="36dp"
             android:text="@string/camera_enable_button"
             android:textColor="#66CCFF"
+            android:textSize="11sp"
             android:visibility="gone" />
 
         <Button
-            android:id="@+id/addPanelButton"
+            android:id="@+id/launcherButton"
             style="?android:attr/buttonBarButtonStyle"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/add_panel_button"
-            android:textColor="#FFFFFF" />
+            android:layout_height="36dp"
+            android:text="@string/launcher_button"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp" />
 
         <Button
-            android:id="@+id/arrangeButton"
+            android:id="@+id/environmentsButton"
             style="?android:attr/buttonBarButtonStyle"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/arrange_in_front_button"
-            android:textColor="#FFFFFF" />
+            android:layout_height="36dp"
+            android:text="@string/environments_button"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/capabilityButton"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:text="@string/capability_button"
+            android:textColor="#90CAF9"
+            android:textSize="11sp" />
 
         <Button
             android:id="@+id/recenterButton"
             style="?android:attr/buttonBarButtonStyle"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="36dp"
             android:text="@string/recenter_button"
-            android:textColor="#FFFFFF" />
+            android:textColor="#FFFFFF"
+            android:textSize="11sp" />
     </LinearLayout>
 
+    <!-- Focused interactive panel overlay (Web / Media / Gallery) with toolbar pill (F-03, R-18, R-19) -->
+    <LinearLayout
+        android:id="@+id/focusedPanelContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_marginStart="56dp"
+        android:layout_marginTop="48dp"
+        android:layout_marginEnd="56dp"
+        android:layout_marginBottom="48dp"
+        android:background="#E6101B2E"
+        android:orientation="vertical"
+        android:padding="8dp"
+        android:visibility="gone">
+
+        <!-- Panel Toolbar Pill: rewind, play/pause, forward, volume, shrink, expand, red X -->
+        <LinearLayout
+            android:id="@+id/panelToolbarPill"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#CC1B2B44"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp">
+
+            <TextView
+                android:id="@+id/focusedPanelTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/sharedScreenBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:background="#C62828"
+                android:paddingStart="6dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="6dp"
+                android:paddingBottom="2dp"
+                android:text="SHARED SCREEN"
+                android:textColor="#FFFFFF"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/toolbarRewind"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="38dp"
+                android:layout_height="36dp"
+                android:text="⏪"
+                android:textColor="#FFFFFF" />
+
+            <Button
+                android:id="@+id/toolbarPlayPause"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="38dp"
+                android:layout_height="36dp"
+                android:text="▶"
+                android:textColor="#FFFFFF" />
+
+            <Button
+                android:id="@+id/toolbarForward"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="38dp"
+                android:layout_height="36dp"
+                android:text="⏩"
+                android:textColor="#FFFFFF" />
+
+            <Button
+                android:id="@+id/toolbarSpeed"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="44dp"
+                android:layout_height="36dp"
+                android:text="x1"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/toolbarVolume"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="38dp"
+                android:layout_height="36dp"
+                android:text="🔊"
+                android:textColor="#FFFFFF" />
+
+            <Button
+                android:id="@+id/toolbarShrink"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="38dp"
+                android:layout_height="36dp"
+                android:text="−"
+                android:textColor="#FFFFFF" />
+
+            <Button
+                android:id="@+id/toolbarExpand"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="38dp"
+                android:layout_height="36dp"
+                android:text="+"
+                android:textColor="#FFFFFF" />
+
+            <Button
+                android:id="@+id/toolbarCloseRedX"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="40dp"
+                android:layout_height="36dp"
+                android:backgroundTint="#C62828"
+                android:text="✕"
+                android:textColor="#FF5252"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Error / DRM / OAuth notice bar -->
+        <LinearLayout
+            android:id="@+id/panelNoticeBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#CC4A2C00"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="6dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/panelNoticeText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textColor="#FFE082"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/panelOpenExternalBtn"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:text="@string/open_in_phone_browser"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- Dynamic panel body slot (WebView / ExoPlayerView / Gallery empty / Game view) -->
+        <FrameLayout
+            android:id="@+id/focusedPanelContentSlot"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="#080E18" />
+
+        <!-- Bottom bar (F-33): back, forward, phone external, mic, URL input, keyboard, Go -->
+        <LinearLayout
+            android:id="@+id/panelBottomBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#CC16243A"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="4dp">
+
+            <Button
+                android:id="@+id/webBackBtn"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="38dp"
+                android:layout_height="36dp"
+                android:text="◀"
+                android:textColor="#FFFFFF" />
+
+            <Button
+                android:id="@+id/webForwardBtn"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="38dp"
+                android:layout_height="36dp"
+                android:text="▶"
+                android:textColor="#FFFFFF" />
+
+            <Button
+                android:id="@+id/webPhoneBtn"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="38dp"
+                android:layout_height="36dp"
+                android:text="@string/phone_external_button"
+                android:textColor="#FFFFFF" />
+
+            <Button
+                android:id="@+id/webMicBtn"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="38dp"
+                android:layout_height="36dp"
+                android:text="@string/mic_button"
+                android:textColor="#FFFFFF" />
+
+            <EditText
+                android:id="@+id/webUrlInput"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:background="#22334D"
+                android:hint="@string/url_hint"
+                android:importantForAutofill="no"
+                android:inputType="textUri"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:singleLine="true"
+                android:textColor="#FFFFFF"
+                android:textColorHint="#90A4AE"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/webKeyboardBtn"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="40dp"
+                android:layout_height="36dp"
+                android:text="@string/keyboard_button"
+                android:textColor="#FFFFFF" />
+
+            <Button
+                android:id="@+id/webGoBtn"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="48dp"
+                android:layout_height="36dp"
+                android:text="@string/go_button"
+                android:textColor="#66CCFF"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Spatial Home Launcher Overlay -->
+    <com.roomscreens.app.LauncherOverlayView
+        android:id="@+id/launcherOverlay"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:visibility="gone" />
+
+    <!-- Dual-Layout Arabic / English On-Screen Keyboard -->
+    <com.roomscreens.app.OnScreenKeyboardView
+        android:id="@+id/onScreenKeyboard"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:visibility="gone" />
+
+    <!-- Off-screen panel edge markers -->
     <TextView
         android:id="@+id/edgeMarkersText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|start"
-        android:layout_margin="12dp"
+        android:layout_margin="10dp"
         android:background="#AA0B1220"
-        android:padding="8dp"
+        android:padding="6dp"
         android:textColor="#90CAF9"
-        android:textSize="12sp"
+        android:textSize="11sp"
         android:visibility="gone" />
 
+    <!-- R-03 debug angle + thermal readout -->
     <TextView
         android:id="@+id/debugAngleText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
-        android:layout_margin="12dp"
+        android:layout_margin="10dp"
         android:background="#AA0B1220"
-        android:padding="8dp"
+        android:padding="6dp"
         android:textColor="#FFE082"
         android:textSize="11sp" />
 </FrameLayout>

@@ -11,6 +11,9 @@
     <string name="camera_open_settings">إعدادات التطبيق</string>
     <string name="camera_enable_button">تشغيل الكاميرا</string>
     <string name="recenter_button">إعادة التوسيط</string>
+    <string name="launcher_button">التطبيقات</string>
+    <string name="environments_button">البيئات</string>
+    <string name="capability_button">تقرير الجهاز</string>
     <string name="arrange_in_front_button">رتّب قدامي</string>
     <string name="add_panel_button">+ لوحة</string>
     <string name="close_panel_button">إغلاق</string>
@@ -19,4 +22,18 @@
     <string name="test_panel_subtitle">انظر للتثبيت أو انقر للتفاعل</string>
     <string name="status_camera_live">عرض الغرفة مباشر • تثبيت بالدوران</string>
     <string name="panel_cap_close_one">أغلق لوحة واحدة</string>
+    <string name="capability_report_title">تقرير قدرات الجهاز</string>
+    <string name="copy_report_button">نسخ التقرير</string>
+    <string name="copied_toast">تم نسخ تقرير قدرات الجهاز</string>
+    <string name="speech_unavailable_notice">التعرّف الصوتي غير متاح على هذا الجهاز.</string>
+    <string name="gallery_empty_prompt">لم يتم اختيار فيديو بعد. اضغط لاختيار فيديو من المعرض.</string>
+    <string name="choose_video_button">اختيار فيديو</string>
+    <string name="open_in_phone_browser">فتح في متصفح الهاتف</string>
+    <string name="ambient_audio_toggle">صوت البيئة المحيط (غير مُثبت)</string>
+    <string name="thermal_warning_hot">الجهاز يسخن؛ قد يتم تقليل أو إيقاف تتبع اليد مؤقتاً.</string>
+    <string name="url_hint">أدخل رابطاً أو ابحث</string>
+    <string name="keyboard_button">⌨</string>
+    <string name="mic_button">🎤</string>
+    <string name="phone_external_button">📱</string>
+    <string name="go_button">انتقال</string>
 </resources>

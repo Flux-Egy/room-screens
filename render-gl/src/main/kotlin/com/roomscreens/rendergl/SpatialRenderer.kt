@@ -32,6 +32,7 @@ class SpatialRenderer(
 ) : GLSurfaceView.Renderer {
 
     @Volatile var cameraBackgroundEnabled: Boolean = false
+    @Volatile var panoramaBackgroundEnabled: Boolean = false
     @Volatile var stereoEnabled: Boolean = false
     @Volatile var verticalFovDeg: Float = 62f
     @Volatile var curvatureStrength: Float = 1.0f
@@ -58,10 +59,13 @@ class SpatialRenderer(
 
     private var oesProgram = 0
     private var gradientProgram = 0
+    private var panoramaProgram = 0
     private var panelProgram = 0
     private var cursorProgram = 0
 
     private var cameraTextureId = 0
+    private var panoramaTextureId = 0
+    @Volatile private var pendingPanoramaBitmap: Bitmap? = null
     private var cameraSurfaceTexture: SurfaceTexture? = null
     private val cameraFrameAvailable = AtomicBoolean(false)
     private val stMatrix = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
@@ -110,6 +114,10 @@ class SpatialRenderer(
         pendingBitmaps[panelId] = bitmap
     }
 
+    fun updateEnvironmentBitmap(bitmap: Bitmap) {
+        pendingPanoramaBitmap = bitmap
+    }
+
     fun removePanelTexture(panelId: String) {
         pendingBitmaps.remove(panelId)
         panelTextures.remove(panelId)
@@ -154,10 +162,12 @@ class SpatialRenderer(
 
         oesProgram = buildProgram(BG_VERTEX_SHADER, OES_FRAGMENT_SHADER)
         gradientProgram = buildProgram(BG_VERTEX_SHADER, GRADIENT_FRAGMENT_SHADER)
+        panoramaProgram = buildProgram(BG_VERTEX_SHADER, PANORAMA_FRAGMENT_SHADER)
         panelProgram = buildProgram(PANEL_VERTEX_SHADER, PANEL_FRAGMENT_SHADER)
         cursorProgram = buildProgram(BG_VERTEX_SHADER, CURSOR_FRAGMENT_SHADER)
 
         cameraTextureId = createExternalTexture()
+        panoramaTextureId = create2DTexture()
         val st = SurfaceTexture(cameraTextureId)
         st.setOnFrameAvailableListener { cameraFrameAvailable.set(true) }
         cameraSurfaceTexture = st
@@ -185,6 +195,14 @@ class SpatialRenderer(
         }
 
         uploadPendingPanelBitmaps()
+        val panoBmp = pendingPanoramaBitmap
+        if (panoBmp != null) {
+            pendingPanoramaBitmap = null
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, panoramaTextureId)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+            GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, panoBmp, 0)
+        }
 
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         renderEye(0, 0, viewportWidth, viewportHeight, eyeOffsetX = 0f)
@@ -194,7 +212,9 @@ class SpatialRenderer(
         GLES30.glViewport(vpX, vpY, vpW, vpH)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
 
-        if (cameraBackgroundEnabled) {
+        if (panoramaBackgroundEnabled) {
+            drawPanoramaBackground(effectiveHeadPose())
+        } else if (cameraBackgroundEnabled) {
             drawCameraBackground()
         } else {
             drawGradientBackground()
@@ -262,6 +282,32 @@ class SpatialRenderer(
         GLES30.glUniformMatrix4fv(matLoc, 1, false, stMatrix, 0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTextureId)
+        GLES30.glUniform1i(texLoc, 0)
+
+        fullScreenQuad.position(0)
+        GLES30.glEnableVertexAttribArray(posLoc)
+        GLES30.glVertexAttribPointer(posLoc, 2, GLES30.GL_FLOAT, false, 16, fullScreenQuad)
+        fullScreenQuad.position(2)
+        GLES30.glEnableVertexAttribArray(uvLoc)
+        GLES30.glVertexAttribPointer(uvLoc, 2, GLES30.GL_FLOAT, false, 16, fullScreenQuad)
+
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        GLES30.glDisableVertexAttribArray(posLoc)
+        GLES30.glDisableVertexAttribArray(uvLoc)
+    }
+
+    private fun drawPanoramaBackground(pose: HeadPose) {
+        GLES30.glUseProgram(panoramaProgram)
+        val posLoc = GLES30.glGetAttribLocation(panoramaProgram, "aPosition")
+        val uvLoc = GLES30.glGetAttribLocation(panoramaProgram, "aTexCoord")
+        val yawLoc = GLES30.glGetUniformLocation(panoramaProgram, "uYawNorm")
+        val pitchLoc = GLES30.glGetUniformLocation(panoramaProgram, "uPitchNorm")
+        val texLoc = GLES30.glGetUniformLocation(panoramaProgram, "uPanoTex")
+
+        GLES30.glUniform1f(yawLoc, pose.yawDeg / 360f)
+        GLES30.glUniform1f(pitchLoc, pose.pitchDeg / 180f)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, panoramaTextureId)
         GLES30.glUniform1i(texLoc, 0)
 
         fullScreenQuad.position(0)
@@ -546,6 +592,21 @@ class SpatialRenderer(
                 vec3 bottom = vec3(0.06, 0.09, 0.16);
                 vec3 top = vec3(0.14, 0.22, 0.36);
                 fragColor = vec4(mix(bottom, top, vTexCoord.y), 1.0);
+            }
+        """
+
+        private const val PANORAMA_FRAGMENT_SHADER = """#version 300 es
+            precision mediump float;
+            uniform sampler2D uPanoTex;
+            uniform float uYawNorm;
+            uniform float uPitchNorm;
+            in vec2 vTexCoord;
+            out vec4 fragColor;
+            void main() {
+                // Seamless horizontal wrap around 360 degrees (u wraps in [0,1])
+                float u = fract(uYawNorm + (vTexCoord.x - 0.5) * 0.32 + 0.5);
+                float v = clamp(0.5 - uPitchNorm + (0.5 - vTexCoord.y) * 0.45, 0.01, 0.99);
+                fragColor = texture(uPanoTex, vec2(u, v));
             }
         """
 
