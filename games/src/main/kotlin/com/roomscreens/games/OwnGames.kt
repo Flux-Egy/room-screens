@@ -40,6 +40,7 @@ class BackroomsGame {
         private set
     var pursuerPos: GridPos = GridPos(6, 1)
         private set
+    private var mazeTurnCount: Int = 0
 
     fun remainingLights(): Set<GridPos> = lightPositions.toSet()
 
@@ -116,10 +117,13 @@ class BackroomsGame {
         hidingInLocker = false
         stamina = 100
         pursuerPos = GridPos(6, 1)
+        mazeTurnCount = 0
     }
 
     private fun stepPursuer() {
         if (hidingInLocker) return
+        mazeTurnCount++
+        if (mazeTurnCount % 2 != 0) return
         val dx = Integer.compare(playerPos.x, pursuerPos.x)
         val dy = Integer.compare(playerPos.y, pursuerPos.y)
         pursuerPos = if (abs(playerPos.x - pursuerPos.x) >= abs(playerPos.y - pursuerPos.y)) {
