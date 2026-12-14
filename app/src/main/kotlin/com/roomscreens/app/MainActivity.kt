@@ -57,6 +57,8 @@ import com.roomscreens.spatial.LayoutPersistence
 import com.roomscreens.spatial.PanelContentType
 import com.roomscreens.spatial.PanelRecord
 import com.roomscreens.spatial.SceneGraph
+import com.roomscreens.spatial.ViewerProfile
+import com.roomscreens.spatial.ViewerProfilePersistence
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
@@ -68,8 +70,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var launcherButton: Button
     private lateinit var environmentsButton: Button
     private lateinit var handsButton: Button
+    private lateinit var vrViewerButton: Button
     private lateinit var capabilityButton: Button
     private lateinit var recenterButton: Button
+    private lateinit var monoscopicChip: TextView
     private lateinit var edgeMarkersText: TextView
     private lateinit var debugAngleText: TextView
     private lateinit var launcherOverlay: LauncherOverlayView
@@ -123,6 +127,7 @@ class MainActivity : AppCompatActivity() {
     private var cameraPermissionDeniedPermanently = false
     private var hasRotationSensor = false
     private var currentEnvironment: EnvironmentScene = EnvironmentScene.YOUR_ROOM
+    private var activeViewerProfile: ViewerProfile = ViewerProfile.NEUTRAL_UNCALIBRATED
     private var activeOverlayPanelId: String? = null
     private var panelSeq = 1
     private var lastThermalPollMs = 0L
@@ -169,6 +174,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val viewerWizardLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val json = result.data?.getStringExtra(ViewerSetupWizardActivity.EXTRA_PROFILE_JSON)
+        if (!json.isNullOrBlank()) {
+            val loaded = runCatching { ViewerProfilePersistence.deserialize(json).firstOrNull() }.getOrNull()
+            if (loaded != null) {
+                applyViewerProfile(loaded)
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -190,6 +207,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         restoreOrSeedPanels()
+        restoreViewerProfile()
         wireHudAndLauncher()
         wirePanelChrome()
         wireKeyboard()
@@ -251,8 +269,10 @@ class MainActivity : AppCompatActivity() {
         launcherButton = findViewById(R.id.launcherButton)
         environmentsButton = findViewById(R.id.environmentsButton)
         handsButton = findViewById(R.id.handsButton)
+        vrViewerButton = findViewById(R.id.vrViewerButton)
         capabilityButton = findViewById(R.id.capabilityButton)
         recenterButton = findViewById(R.id.recenterButton)
+        monoscopicChip = findViewById(R.id.monoscopicChip)
         edgeMarkersText = findViewById(R.id.edgeMarkersText)
         debugAngleText = findViewById(R.id.debugAngleText)
         launcherOverlay = findViewById(R.id.launcherOverlay)
@@ -308,6 +328,10 @@ class MainActivity : AppCompatActivity() {
                 setHandTrackingEnabled(enabled)
             }
         }
+        vrViewerButton.setOnClickListener {
+            inputArbitrator.reportTouch(System.currentTimeMillis())
+            showStereoAndComfortMenu()
+        }
         capabilityButton.setOnClickListener {
             val intent = Intent(this, CapabilityReportActivity::class.java).apply {
                 putExtra(CapabilityReportActivity.EXTRA_GPU_RENDERER, glView.spatialRenderer.gpuRendererString)
@@ -316,6 +340,8 @@ class MainActivity : AppCompatActivity() {
                 putExtra(CapabilityReportActivity.EXTRA_HAND_DELEGATE, handTracker.activeDelegateName)
                 putExtra(CapabilityReportActivity.EXTRA_HAND_MS, handTracker.averageInferenceMs() ?: -1f)
                 putExtra(CapabilityReportActivity.EXTRA_STEREO_ENABLED, glView.spatialRenderer.stereoEnabled)
+                putExtra(CapabilityReportActivity.EXTRA_VIEWER_PROFILE, activeViewerProfile.name)
+                putExtra(CapabilityReportActivity.EXTRA_VIEWER_CALIBRATED, activeViewerProfile.calibrated)
             }
             startActivity(intent)
         }
@@ -567,6 +593,76 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showStereoAndComfortMenu() {
+        val stereoOn = glView.spatialRenderer.stereoEnabled
+        val horizonOn = headPoseSensor.horizonLockEnabled
+        val options = arrayOf(
+            if (stereoOn) "Switch to Flat Single-View Mode (escape hatch)" else "Enable Split-Screen VR MODE (uncalibrated=${!activeViewerProfile.calibrated})",
+            "Horizon Lock: ${if (horizonOn) "ON" else "OFF"}",
+            "Run 6-Step Viewer Setup Wizard",
+            "Recenter Forward View",
+        )
+        AlertDialog.Builder(this)
+            .setTitle(R.string.comfort_dialog_title)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> setStereoMode(!stereoOn)
+                    1 -> {
+                        val next = !horizonOn
+                        headPoseSensor.horizonLockEnabled = next
+                        glView.spatialRenderer.horizonLockEnabled = next
+                    }
+                    2 -> viewerWizardLauncher.launch(Intent(this, ViewerSetupWizardActivity::class.java))
+                    3 -> recenterButton.performClick()
+                }
+            }
+            .show()
+    }
+
+    private fun setStereoMode(enabled: Boolean) {
+        glView.spatialRenderer.stereoEnabled = enabled
+        glView.spatialRenderer.viewerProfile = activeViewerProfile
+        updateMonoscopicChipVisibility()
+        if (!enabled) {
+            statusText.text = getString(R.string.stereo_flat_escape_notice)
+        } else {
+            val calNote = if (activeViewerProfile.calibrated) activeViewerProfile.name else "uncalibrated neutral profile"
+            statusText.text = "VR MODE active ($calNote) • Monoscopic passthrough"
+        }
+    }
+
+    private fun updateMonoscopicChipVisibility() {
+        val show = glView.spatialRenderer.stereoEnabled && currentEnvironment.usesCamera
+        monoscopicChip.visibility = if (show) View.VISIBLE else View.GONE
+    }
+
+    private fun restoreViewerProfile() {
+        val prefs = getSharedPreferences(ViewerSetupWizardActivity.PREFS_VIEWER, Context.MODE_PRIVATE)
+        val json = prefs.getString(ViewerSetupWizardActivity.KEY_ACTIVE_PROFILE, null)
+        val saved = if (!json.isNullOrBlank()) {
+            runCatching { ViewerProfilePersistence.deserialize(json).firstOrNull() }.getOrNull()
+        } else {
+            null
+        }
+        activeViewerProfile = saved ?: ViewerProfile.NEUTRAL_UNCALIBRATED
+        glView.spatialRenderer.viewerProfile = activeViewerProfile
+        // Section 8.6: Never enable stereo silently on first launch.
+        glView.spatialRenderer.stereoEnabled = false
+    }
+
+    private fun applyViewerProfile(profile: ViewerProfile) {
+        activeViewerProfile = profile
+        glView.spatialRenderer.viewerProfile = profile
+        if (!profile.canUseCameraPassthroughAndHands()) {
+            setHandTrackingEnabled(false)
+            if (currentEnvironment.usesCamera) {
+                selectEnvironment(EnvironmentScene.DARK_CINEMA)
+            }
+            statusText.text = "Viewer camera blocked or closed-front: hand input off, panorama environment active."
+        }
+        updateMonoscopicChipVisibility()
+    }
+
     private fun showEnvironmentPicker() {
         val scenes = EnvironmentScene.entries
         val labels = scenes.map { "${it.arabicLabel} — ${it.englishLabel}" }.toTypedArray()
@@ -605,6 +701,7 @@ class MainActivity : AppCompatActivity() {
             statusText.text = "${scene.arabicLabel} (${scene.englishLabel})"
             ambientAudio.startForScene(scene)
         }
+        updateMonoscopicChipVisibility()
     }
 
     private fun openFocusedOverlay(panelId: String) {

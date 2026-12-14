@@ -38,5 +38,10 @@
             android:name=".CapabilityReportActivity"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />
+
+        <activity
+            android:name=".ViewerSetupWizardActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape" />
     </application>
 </manifest>

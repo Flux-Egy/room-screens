@@ -16,6 +16,7 @@ import com.roomscreens.spatial.PanelRecord
 import com.roomscreens.spatial.RayPanelIntersection
 import com.roomscreens.spatial.SpatialConstants
 import com.roomscreens.spatial.TouchLookController
+import com.roomscreens.spatial.ViewerProfile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -34,6 +35,7 @@ class SpatialRenderer(
     @Volatile var cameraBackgroundEnabled: Boolean = false
     @Volatile var panoramaBackgroundEnabled: Boolean = false
     @Volatile var stereoEnabled: Boolean = false
+    @Volatile var viewerProfile: ViewerProfile = ViewerProfile.NEUTRAL_UNCALIBRATED
     @Volatile var verticalFovDeg: Float = 62f
     @Volatile var curvatureStrength: Float = 1.0f
     @Volatile var activePanels: List<PanelRecord> = emptyList()
@@ -205,24 +207,41 @@ class SpatialRenderer(
         }
 
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
-        renderEye(0, 0, viewportWidth, viewportHeight, eyeOffsetX = 0f)
+        if (stereoEnabled) {
+            val halfW = (viewportWidth / 2).coerceAtLeast(1)
+            val halfIpd = viewerProfile.halfIpdMeters
+            val camShift = viewerProfile.cameraShiftNormalized()
+            renderEye(0, 0, halfW, viewportHeight, eyeOffsetX = -halfIpd, cameraShiftU = camShift - 0.015f, roundedMask = true)
+            renderEye(halfW, 0, viewportWidth - halfW, viewportHeight, eyeOffsetX = halfIpd, cameraShiftU = camShift + 0.015f, roundedMask = true)
+        } else {
+            renderEye(0, 0, viewportWidth, viewportHeight, eyeOffsetX = 0f, cameraShiftU = 0f, roundedMask = false)
+        }
     }
 
-    private fun renderEye(vpX: Int, vpY: Int, vpW: Int, vpH: Int, eyeOffsetX: Float) {
+    private fun renderEye(
+        vpX: Int,
+        vpY: Int,
+        vpW: Int,
+        vpH: Int,
+        eyeOffsetX: Float,
+        cameraShiftU: Float,
+        roundedMask: Boolean,
+    ) {
         GLES30.glViewport(vpX, vpY, vpW, vpH)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
 
         if (panoramaBackgroundEnabled) {
             drawPanoramaBackground(effectiveHeadPose())
         } else if (cameraBackgroundEnabled) {
-            drawCameraBackground()
+            drawCameraBackground(cameraShiftU, roundedMask)
         } else {
             drawGradientBackground()
         }
 
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         val aspect = vpW.toFloat() / vpH.coerceAtLeast(1).toFloat()
-        Matrix.perspectiveM(projectionMatrix, 0, verticalFovDeg, aspect, 0.1f, 50f)
+        val fov = if (stereoEnabled) viewerProfile.verticalFovDeg else verticalFovDeg
+        Matrix.perspectiveM(projectionMatrix, 0, fov, aspect, 0.1f, 50f)
 
         val pose = effectiveHeadPose()
         val lookRay = pose.forwardRay()
@@ -272,14 +291,18 @@ class SpatialRenderer(
         GLES30.glDisableVertexAttribArray(uvLoc)
     }
 
-    private fun drawCameraBackground() {
+    private fun drawCameraBackground(cameraShiftU: Float, roundedMask: Boolean) {
         GLES30.glUseProgram(oesProgram)
         val posLoc = GLES30.glGetAttribLocation(oesProgram, "aPosition")
         val uvLoc = GLES30.glGetAttribLocation(oesProgram, "aTexCoord")
         val matLoc = GLES30.glGetUniformLocation(oesProgram, "uStMatrix")
         val texLoc = GLES30.glGetUniformLocation(oesProgram, "uCameraTex")
+        val shiftLoc = GLES30.glGetUniformLocation(oesProgram, "uShiftU")
+        val maskLoc = GLES30.glGetUniformLocation(oesProgram, "uRoundedMask")
 
         GLES30.glUniformMatrix4fv(matLoc, 1, false, stMatrix, 0)
+        GLES30.glUniform1f(shiftLoc, cameraShiftU)
+        GLES30.glUniform1f(maskLoc, if (roundedMask) 1.0f else 0.0f)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTextureId)
         GLES30.glUniform1i(texLoc, 0)
@@ -576,10 +599,20 @@ class SpatialRenderer(
             precision mediump float;
             uniform samplerExternalOES uCameraTex;
             uniform mat4 uStMatrix;
+            uniform float uShiftU;
+            uniform float uRoundedMask;
             in vec2 vTexCoord;
             out vec4 fragColor;
             void main() {
-                vec2 uv = (uStMatrix * vec4(vTexCoord, 0.0, 1.0)).xy;
+                if (uRoundedMask > 0.5) {
+                    vec2 q = abs(vTexCoord - vec2(0.5)) - vec2(0.42);
+                    if (length(max(q, 0.0)) > 0.07) {
+                        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+                        return;
+                    }
+                }
+                vec2 shifted = vec2(clamp(vTexCoord.x + uShiftU, 0.0, 1.0), vTexCoord.y);
+                vec2 uv = (uStMatrix * vec4(shifted, 0.0, 1.0)).xy;
                 fragColor = texture(uCameraTex, uv);
             }
         """

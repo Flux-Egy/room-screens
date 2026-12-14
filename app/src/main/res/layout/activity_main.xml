@@ -78,6 +78,15 @@
             android:textSize="11sp" />
 
         <Button
+            android:id="@+id/vrViewerButton"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:text="@string/vr_viewer_button"
+            android:textColor="#FFE082"
+            android:textSize="11sp" />
+
+        <Button
             android:id="@+id/capabilityButton"
             style="?android:attr/buttonBarButtonStyle"
             android:layout_width="wrap_content"
@@ -344,6 +353,23 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
+        android:visibility="gone" />
+
+    <!-- Monoscopic passthrough disclosure badge when stereo + rear camera are active (section 8.5) -->
+    <TextView
+        android:id="@+id/monoscopicChip"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="46dp"
+        android:background="#CC1A237E"
+        android:paddingStart="10dp"
+        android:paddingTop="3dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="3dp"
+        android:text="@string/monoscopic_passthrough_chip"
+        android:textColor="#FFFFFF"
+        android:textSize="11sp"
         android:visibility="gone" />
 
     <!-- Off-screen panel edge markers -->

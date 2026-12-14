@@ -48,4 +48,8 @@
     <string name="hand_out_of_frame_hint">Move your hand into camera view</string>
     <string name="thermal_severe_hand_stopped">Device thermal status is SEVERE: hand tracking was stopped to cool down.</string>
     <string name="thermal_reenable_hands">Re-enable Hands</string>
+    <string name="vr_viewer_button">VR / Viewer</string>
+    <string name="monoscopic_passthrough_chip">Monoscopic passthrough (single rear camera)</string>
+    <string name="comfort_dialog_title">Stereo, Viewer &amp; Comfort</string>
+    <string name="stereo_flat_escape_notice">Switched to flat single-view mode for comfort.</string>
 </resources>

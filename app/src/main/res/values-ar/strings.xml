@@ -48,4 +48,8 @@
     <string name="hand_out_of_frame_hint">حرّك يدك داخل إطار الكاميرا</string>
     <string name="thermal_severe_hand_stopped">حرارة الجهاز مرتفعة جداً (SEVERE): تم إيقاف تتبع اليد للتبريد.</string>
     <string name="thermal_reenable_hands">إعادة تشغيل اليد</string>
+    <string name="vr_viewer_button">نظارة VR</string>
+    <string name="monoscopic_passthrough_chip">عرض كاميرا أحادي (Monoscopic)</string>
+    <string name="comfort_dialog_title">الوضع المجسّم والنظارة والراحة</string>
+    <string name="stereo_flat_escape_notice">تم الرجوع إلى الوضع المسطّح للراحة.</string>
 </resources>
