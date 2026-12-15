@@ -32,6 +32,7 @@ class HeadPoseSensor(
     private var onPose: ((HeadPose) -> Unit)? = null
     private var activeSensor: Sensor? = null
     private var zeroYawRad: Float? = null
+    private var zeroPitchRad: Float? = null
     var horizonLockEnabled: Boolean = true
     var useGameRotationVector: Boolean = false
 
@@ -71,6 +72,7 @@ class HeadPoseSensor(
 
     fun recenterZero() {
         zeroYawRad = null
+        zeroPitchRad = null
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -85,11 +87,13 @@ class HeadPoseSensor(
         )
         SensorManager.getOrientation(remappedMatrix, orientationAngles)
         val rawYawRad = orientationAngles[0]
+        val rawPitchRad = orientationAngles[1]
         if (zeroYawRad == null) zeroYawRad = rawYawRad
+        if (zeroPitchRad == null) zeroPitchRad = rawPitchRad
         val relYawDeg = SpatialConstants.normalizeAngleDeg(
             Math.toDegrees((rawYawRad - (zeroYawRad ?: 0f)).toDouble()).toFloat(),
         )
-        val pitchDeg = (-Math.toDegrees(orientationAngles[1].toDouble()).toFloat()).coerceIn(-85f, 85f)
+        val pitchDeg = (-Math.toDegrees((rawPitchRad - (zeroPitchRad ?: 0f)).toDouble()).toFloat()).coerceIn(-85f, 85f)
         val rollDeg = if (horizonLockEnabled) {
             0f
         } else {
