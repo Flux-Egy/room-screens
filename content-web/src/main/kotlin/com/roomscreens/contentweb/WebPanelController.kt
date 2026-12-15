@@ -121,9 +121,9 @@ class WebPanelController(
         settings.builtInZoomControls = false
         settings.displayZoomControls = false
         settings.userAgentString = WebPanelPolicy.honestUserAgent(settings.userAgentString, versionName)
-        // Software layer + dark base canvas + normalized initial scale ensures crisp typography
-        // inside 3D OES panels without 300% DPI bloat or white flashes.
-        webView.setInitialScale(150)
+        // Overview + wide viewport with initialScale(0) auto-fits explicit viewport widths
+        // cleanly into 3D OES surfaces on high-DPI phones without 2.5x density zoom bloat.
+        webView.setInitialScale(0)
         webView.setBackgroundColor(android.graphics.Color.rgb(20, 23, 32))
         webView.overScrollMode = android.view.View.OVER_SCROLL_NEVER
         webView.isVerticalScrollBarEnabled = false

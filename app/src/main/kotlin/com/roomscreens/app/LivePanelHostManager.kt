@@ -82,14 +82,14 @@ class LivePanelHostManager(
         }
     }
 
-    private fun configureHostedWebView(webView: WebView, widthPx: Int) {
+    private fun configureHostedWebView(webView: WebView) {
         webView.settings.useWideViewPort = true
         webView.settings.loadWithOverviewMode = true
         webView.settings.textZoom = 100
         webView.settings.builtInZoomControls = false
         webView.settings.displayZoomControls = false
-        // Fixed pixel-to-CSS scale (~1.5x) keeps typography sharp and compact on 520dpi screens.
-        webView.setInitialScale(if (widthPx >= 1000) 150 else 155)
+        // Initial scale 0 lets loadWithOverviewMode + useWideViewPort fit the viewport width cleanly to the OES surface.
+        webView.setInitialScale(0)
         webView.setBackgroundColor(BASE_DARK_COLOR)
         webView.overScrollMode = View.OVER_SCROLL_NEVER
         webView.isVerticalScrollBarEnabled = false
@@ -107,7 +107,7 @@ class LivePanelHostManager(
         detachPanel(panelId)
         (view.parent as? ViewGroup)?.removeView(view)
         if (view is WebView) {
-            configureHostedWebView(view, w)
+            configureHostedWebView(view)
         }
         val lp = FrameLayout.LayoutParams(w, h)
         hostContainer.addView(view, lp)

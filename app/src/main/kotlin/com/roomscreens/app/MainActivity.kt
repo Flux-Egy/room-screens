@@ -519,6 +519,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun recenterHeadAndTouchLook() {
+        headPoseSensor.recenterZero()
+        glView.spatialRenderer.touchLook.reset()
+    }
+
     private fun handleDebugLaunchIntent(launchIntent: Intent?) {
         if (!BuildConfig.DEBUG || launchIntent == null) return
         when (launchIntent.getStringExtra("debug_orientation")) {
@@ -528,45 +533,61 @@ class MainActivity : AppCompatActivity() {
         val action = launchIntent.getStringExtra("debug_open") ?: return
         uiHandler.post {
             when (action) {
-                "multitask" -> setupQuestMultitaskShowcase()
-                "curved_cinema" -> setupCurvedCinemaShowcase()
+                "multitask" -> {
+                    recenterHeadAndTouchLook()
+                    setupQuestMultitaskShowcase()
+                }
+                "curved_cinema" -> {
+                    recenterHeadAndTouchLook()
+                    setupCurvedCinemaShowcase()
+                }
                 "env_beach" -> {
+                    recenterHeadAndTouchLook()
                     selectEnvironment(EnvironmentScene.BEACH)
                     setupQuestMultitaskShowcase()
                 }
                 "env_starry_night" -> {
+                    recenterHeadAndTouchLook()
                     selectEnvironment(EnvironmentScene.STARRY_NIGHT)
                     setupQuestMultitaskShowcase()
                 }
                 "env_luxury_lounge" -> {
+                    recenterHeadAndTouchLook()
                     selectEnvironment(EnvironmentScene.LUXURY_LOUNGE)
                     setupQuestMultitaskShowcase()
                 }
                 "env_dark_cinema" -> {
+                    recenterHeadAndTouchLook()
                     selectEnvironment(EnvironmentScene.DARK_CINEMA)
                     setupCurvedCinemaShowcase()
                 }
                 "env_lake" -> {
+                    recenterHeadAndTouchLook()
                     selectEnvironment(EnvironmentScene.LAKE)
                     setupQuestMultitaskShowcase()
                 }
                 "env_campfire" -> {
+                    recenterHeadAndTouchLook()
                     selectEnvironment(EnvironmentScene.NIGHT_FOREST_CAMPFIRE)
                     setupQuestMultitaskShowcase()
                 }
                 "env_desert" -> {
+                    recenterHeadAndTouchLook()
                     selectEnvironment(EnvironmentScene.DESERT)
                     setupQuestMultitaskShowcase()
                 }
                 "env_snow" -> {
+                    recenterHeadAndTouchLook()
                     selectEnvironment(EnvironmentScene.SNOW)
                     setupQuestMultitaskShowcase()
                 }
                 "env_day_forest" -> {
+                    recenterHeadAndTouchLook()
                     selectEnvironment(EnvironmentScene.DAY_FOREST)
                     setupQuestMultitaskShowcase()
                 }
                 "hands_on" -> {
+                    recenterHeadAndTouchLook()
                     setupQuestMultitaskShowcase()
                     setHandTrackingEnabled(true)
                 }
@@ -614,6 +635,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupQuestMultitaskShowcase() {
         closeAllOverlays()
+        recenterHeadAndTouchLook()
         focusedPanelContainer.visibility = View.GONE
         glView.spatialRenderer.suppressPanelsForFocusedOverlay = false
         clearExistingShowcasePanels()
@@ -660,6 +682,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupCurvedCinemaShowcase() {
         closeAllOverlays()
+        recenterHeadAndTouchLook()
         focusedPanelContainer.visibility = View.GONE
         glView.spatialRenderer.suppressPanelsForFocusedOverlay = false
         clearExistingShowcasePanels()
@@ -969,6 +992,7 @@ class MainActivity : AppCompatActivity() {
     private fun openMoreMenu() {
         hideViewImmediately(launcherOverlay)
         hideViewImmediately(controlsGuideOverlay)
+        topStatusPill.visibility = View.GONE
         glView.spatialRenderer.suppressPanelsForLauncher = false
         updateDebugReadoutLabel()
         bottomQuestDockContainer.visibility = View.GONE
@@ -984,6 +1008,7 @@ class MainActivity : AppCompatActivity() {
     private fun openControlsGuide() {
         hideViewImmediately(launcherOverlay)
         hideViewImmediately(moreMenuOverlay)
+        topStatusPill.visibility = View.GONE
         glView.spatialRenderer.suppressPanelsForLauncher = false
         bottomQuestDockContainer.visibility = View.GONE
         animateGlassShow(controlsGuideOverlay)
@@ -998,6 +1023,7 @@ class MainActivity : AppCompatActivity() {
     private fun openLauncher(showEnvironments: Boolean) {
         hideViewImmediately(controlsGuideOverlay)
         hideViewImmediately(moreMenuOverlay)
+        topStatusPill.visibility = View.GONE
         glView.spatialRenderer.suppressPanelsForLauncher = true
         glView.spatialRenderer.suppressPanelsForFocusedOverlay = false
         hideViewImmediately(focusedPanelContainer)
@@ -1943,6 +1969,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showStatusNotice(message: String) {
+        val overlayOpen = launcherOverlay.visibility == View.VISIBLE ||
+            controlsGuideOverlay.visibility == View.VISIBLE ||
+            moreMenuOverlay.visibility == View.VISIBLE
+        if (overlayOpen) {
+            topStatusPill.visibility = View.GONE
+            return
+        }
         topStatusPill.visibility = View.VISIBLE
         statusText.text = message
     }
@@ -2030,7 +2063,8 @@ class MainActivity : AppCompatActivity() {
             focusedPanelContainer.visibility == View.VISIBLE ||
             moreMenuOverlay.visibility == View.VISIBLE ||
             controlsGuideOverlay.visibility == View.VISIBLE
-        if (!overlayOpen) {
+        val dwellEnabled = glView.spatialRenderer.stereoEnabled || glView.spatialRenderer.showHandheldReticle
+        if (!overlayOpen && dwellEnabled) {
             val hit = sceneGraph.hitTestRay(pose.forwardRay())
             val dwell = dwellStateMachine.update(hit?.panelId, pose, now)
             glView.spatialRenderer.highlightedPanelId = dwell.highlightedTargetId
@@ -2041,16 +2075,16 @@ class MainActivity : AppCompatActivity() {
                 dwellPulseUntilMs = now + 220L
                 activatePanel(dwell.activatedTargetId!!)
             }
+            glView.spatialRenderer.dwellConfirmPulse = if (now < dwellPulseUntilMs) {
+                ((dwellPulseUntilMs - now) / 220f).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
         } else {
             glView.spatialRenderer.highlightedPanelId = null
             glView.spatialRenderer.cursorHighlighted = false
             glView.spatialRenderer.dwellProgress = 0f
-        }
-
-        glView.spatialRenderer.dwellConfirmPulse = if (now < dwellPulseUntilMs) {
-            ((dwellPulseUntilMs - now) / 220f).coerceIn(0f, 1f)
-        } else {
-            0f
+            glView.spatialRenderer.dwellConfirmPulse = 0f
         }
 
         if (now - lastThermalPollMs >= 2000L) {
@@ -2083,7 +2117,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     .setNegativeButton("موافق", null)
                     .show()
-            } else if (step.warnUserHot) {
+            } else if (step.warnUserHot && (handTrackingRequested || level.androidCode >= ThermalLevel.SEVERE.androidCode)) {
                 showStatusNotice(getString(R.string.thermal_warning_hot))
             }
         }
