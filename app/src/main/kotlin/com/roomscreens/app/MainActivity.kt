@@ -1643,7 +1643,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val markers = if (overlayOpen) emptyList() else sceneGraph.computeOffscreenMarkers(
-            pose = pose,
+            headPose = pose,
             horizontalFovDeg = 104f,
             verticalFovDeg = 64f,
         )
