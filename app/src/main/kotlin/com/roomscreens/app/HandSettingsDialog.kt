@@ -139,7 +139,7 @@ object HandSettingsDialog {
             HandPosture.OPEN_PALM -> "كف مفتوح"
             HandPosture.POINT -> "إشارة بالسبابة"
             HandPosture.PINCH -> "قرص بالإبهام والسبابة"
-            HandPosture.OTHER -> "وضعية يد أخرى"
+            HandPosture.NEUTRAL -> "وضعية يد أخرى"
         }
         val msg = buildString {
             appendLine(context.getString(R.string.hand_reach_notice))
