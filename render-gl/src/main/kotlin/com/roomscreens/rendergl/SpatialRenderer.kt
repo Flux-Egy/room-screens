@@ -178,6 +178,23 @@ class SpatialRenderer(
         animatedPoses.remove(panelId)
     }
 
+    fun effectiveVerticalFovDeg(vpW: Int = viewportWidth, vpH: Int = viewportHeight): Float {
+        if (stereoEnabled) return viewerProfile.verticalFovDeg
+        val aspect = vpW.coerceAtLeast(1).toFloat() / vpH.coerceAtLeast(1).toFloat()
+        if (aspect >= 1f) return verticalFovDeg
+        // Keep >=60° horizontal FOV in portrait so floating windows remain comfortably readable
+        val minHalfH = kotlin.math.tan(Math.toRadians(30.0))
+        val vRad = 2.0 * kotlin.math.atan(minHalfH / aspect.toDouble())
+        return Math.toDegrees(vRad).toFloat().coerceIn(verticalFovDeg, 102f)
+    }
+
+    fun effectiveHorizontalFovDeg(vpW: Int = viewportWidth, vpH: Int = viewportHeight): Float {
+        val eyeW = if (stereoEnabled) (vpW / 2).coerceAtLeast(1) else vpW.coerceAtLeast(1)
+        val aspect = eyeW.toFloat() / vpH.coerceAtLeast(1).toFloat()
+        val vHalf = kotlin.math.tan(Math.toRadians(effectiveVerticalFovDeg(vpW, vpH) / 2.0))
+        return Math.toDegrees(2.0 * kotlin.math.atan(vHalf * aspect.toDouble())).toFloat()
+    }
+
     fun hitTestScreenTap(xPx: Float, yPx: Float): RayPanelIntersection.Hit? {
         if (viewportWidth <= 0 || viewportHeight <= 0) return null
         val chrome = hitTestNormalizedWithChrome(xPx / viewportWidth, yPx / viewportHeight) ?: return null
@@ -191,7 +208,7 @@ class SpatialRenderer(
         val ndcX = (2f * normX.coerceIn(0f, 1f)) - 1f
         val ndcY = 1f - (2f * normY.coerceIn(0f, 1f))
         val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
-        val fov = if (stereoEnabled) viewerProfile.verticalFovDeg else verticalFovDeg
+        val fov = effectiveVerticalFovDeg(viewportWidth, viewportHeight)
         val pose = effectiveHeadPose()
         val ray = RayPanelIntersection.screenNdcToRay(
             ndcX = ndcX,
@@ -371,7 +388,7 @@ class SpatialRenderer(
 
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         val aspect = vpW.toFloat() / vpH.coerceAtLeast(1).toFloat()
-        val fov = if (stereoEnabled) viewerProfile.verticalFovDeg else verticalFovDeg
+        val fov = effectiveVerticalFovDeg(vpW, vpH)
         Matrix.perspectiveM(projectionMatrix, 0, fov, aspect, 0.1f, 50f)
 
         val pose = effectiveHeadPose()

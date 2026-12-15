@@ -5,6 +5,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.view.Surface
 import com.roomscreens.spatial.HeadPose
 import com.roomscreens.spatial.SpatialConstants
 
@@ -35,6 +36,7 @@ class HeadPoseSensor(
     private var zeroPitchRad: Float? = null
     var horizonLockEnabled: Boolean = true
     var useGameRotationVector: Boolean = false
+    @Volatile var displayRotation: Int = Surface.ROTATION_0
 
     fun probeAvailability(): SensorAvailability {
         val sm = sensorManager ?: return SensorAvailability(false, false, false)
@@ -78,10 +80,10 @@ class HeadPoseSensor(
     override fun onSensorChanged(event: SensorEvent) {
         if (event.values.size < 3) return
         SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-        // Remap for landscape held/worn phone facing forward along -Z
+        // Remap according to display rotation with -Z forward (works in portrait & landscape)
         SensorManager.remapCoordinateSystem(
             rotationMatrix,
-            SensorManager.AXIS_X,
+            axisXForDisplayRotation(displayRotation),
             SensorManager.AXIS_Z,
             remappedMatrix,
         )
@@ -111,4 +113,13 @@ class HeadPoseSensor(
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    companion object {
+        fun axisXForDisplayRotation(displayRotation: Int): Int = when (displayRotation) {
+            Surface.ROTATION_90 -> SensorManager.AXIS_MINUS_Y
+            Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X
+            Surface.ROTATION_270 -> SensorManager.AXIS_Y
+            else -> SensorManager.AXIS_X
+        }
+    }
 }

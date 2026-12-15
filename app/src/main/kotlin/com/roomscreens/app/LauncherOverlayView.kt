@@ -82,6 +82,11 @@ class LauncherOverlayView @JvmOverloads constructor(
         renderGrid()
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration?) {
+        super.onConfigurationChanged(newConfig)
+        renderGrid()
+    }
+
     fun showEnvironmentsInline(show: Boolean) {
         environmentsMode = show
         currentPage = 0
@@ -204,11 +209,13 @@ class LauncherOverlayView @JvmOverloads constructor(
         updatePageDots()
         rowsContainer.removeAllViews()
         renderedTileCircles.clear()
+        val isPortrait = resources.configuration.screenWidthDp < 600
 
         if (environmentsMode) {
             val allScenes = EnvironmentScene.entries
             val pageScenes = if (currentPage == 0) allScenes.take(6) else allScenes.drop(6)
-            for (chunk in pageScenes.chunked(3)) {
+            val envCols = if (isPortrait) 2 else 3
+            for (chunk in pageScenes.chunked(envCols)) {
                 val row = LinearLayout(context).apply {
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER
@@ -229,6 +236,7 @@ class LauncherOverlayView @JvmOverloads constructor(
 
         val pageItems = items.filter { it.page == currentPage }
         if (listMode) {
+            val rowWidthDp = if (isPortrait) 260 else 300
             for (item in pageItems) {
                 val row = LinearLayout(context).apply {
                     orientation = HORIZONTAL
@@ -255,7 +263,7 @@ class LauncherOverlayView @JvmOverloads constructor(
                 row.addView(lbl, wrapParams())
                 rowsContainer.addView(
                     row,
-                    LayoutParams(context.dp(300), context.dp(44)).apply {
+                    LayoutParams(context.dp(rowWidthDp), context.dp(44)).apply {
                         setMargins(0, context.dp(3), 0, context.dp(3))
                         gravity = Gravity.CENTER_HORIZONTAL
                     },
@@ -264,7 +272,8 @@ class LauncherOverlayView @JvmOverloads constructor(
             return
         }
 
-        for (chunk in pageItems.chunked(4)) {
+        val appCols = if (isPortrait) 2 else 4
+        for (chunk in pageItems.chunked(appCols)) {
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER
@@ -315,8 +324,9 @@ class LauncherOverlayView @JvmOverloads constructor(
             maxLines = 1
             setPadding(0, context.dp(4), 0, 0)
         }
+        val labelWidthDp = if (resources.configuration.screenWidthDp < 600) 118 else 124
         tile.addView(circle, LayoutParams(context.dp(56), context.dp(56)).apply { gravity = Gravity.CENTER_HORIZONTAL })
-        tile.addView(lbl, LayoutParams(context.dp(124), LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        tile.addView(lbl, LayoutParams(context.dp(labelWidthDp), LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL })
         return tile
     }
 

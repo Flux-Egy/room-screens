@@ -139,13 +139,16 @@ class CameraPassthroughSource(
         lifecycleOwner: LifecycleOwner,
         displaySurface: Surface,
         targetResolution: Size = Size(1280, 720),
+        displayRotation: Int = Surface.ROTATION_0,
         frameAnalyzer: ((ImageProxy) -> Unit)? = null,
+        onPreviewResolution: ((Size) -> Unit)? = null,
         onStateChanged: (CameraState) -> Unit,
     ) {
         activeModeLabel = "direct_surface"
         startInternal(
             lifecycleOwner = lifecycleOwner,
             targetResolution = targetResolution,
+            displayRotation = displayRotation,
             frameAnalyzer = frameAnalyzer,
             onStateChanged = onStateChanged,
             surfaceProvider = { request ->
@@ -154,6 +157,7 @@ class CameraPassthroughSource(
                     onStateChanged(CameraState.Unavailable("Display surface is invalid."))
                     return@startInternal
                 }
+                onPreviewResolution?.invoke(size)
                 releaseOwnedSurface()
                 activeSurface = displaySurface
                 ownsActiveSurface = false
@@ -169,6 +173,7 @@ class CameraPassthroughSource(
         lifecycleOwner: LifecycleOwner,
         surfaceTexture: SurfaceTexture,
         targetResolution: Size = Size(1280, 720),
+        displayRotation: Int = Surface.ROTATION_0,
         frameAnalyzer: ((ImageProxy) -> Unit)? = null,
         onStateChanged: (CameraState) -> Unit,
     ) {
@@ -176,6 +181,7 @@ class CameraPassthroughSource(
         startInternal(
             lifecycleOwner = lifecycleOwner,
             targetResolution = targetResolution,
+            displayRotation = displayRotation,
             frameAnalyzer = frameAnalyzer,
             onStateChanged = onStateChanged,
             surfaceProvider = { request ->
@@ -198,6 +204,7 @@ class CameraPassthroughSource(
     private fun startInternal(
         lifecycleOwner: LifecycleOwner,
         targetResolution: Size,
+        displayRotation: Int,
         frameAnalyzer: ((ImageProxy) -> Unit)?,
         onStateChanged: (CameraState) -> Unit,
         surfaceProvider: Preview.SurfaceProvider,
@@ -226,6 +233,7 @@ class CameraPassthroughSource(
 
                     val previewBuilder = Preview.Builder()
                         .setResolutionSelector(resolutionSelector)
+                        .setTargetRotation(displayRotation)
 
                     applyLowLatencyCamera2Options(previewBuilder)
 
@@ -244,6 +252,7 @@ class CameraPassthroughSource(
                             .build()
                         val analysis = ImageAnalysis.Builder()
                             .setResolutionSelector(analysisResSelector)
+                            .setTargetRotation(displayRotation)
                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                             .setImageQueueDepth(1)
                             .build()

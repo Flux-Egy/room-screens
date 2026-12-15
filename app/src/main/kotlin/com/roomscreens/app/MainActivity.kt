@@ -175,6 +175,7 @@ class MainActivity : AppCompatActivity() {
     private var panelSeq = 1
     private var lastThermalPollMs = 0L
     private var dwellPulseUntilMs = 0L
+    private var lastCameraPreviewSize: android.util.Size? = null
 
     private val gazeLoop = object : Runnable {
         override fun run() {
@@ -258,7 +259,9 @@ class MainActivity : AppCompatActivity() {
         topStatusPill.visibility = View.GONE
 
         cameraSource = CameraPassthroughSource(this)
-        headPoseSensor = HeadPoseSensor(this)
+        headPoseSensor = HeadPoseSensor(this).apply {
+            displayRotation = currentDisplayRotation()
+        }
         handTracker = MediaPipeHandTracker(
             context = this,
             onLandmarks = { pts, ts -> handleHandLandmarks(pts, ts) },
@@ -415,6 +418,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleDebugLaunchIntent(launchIntent: Intent?) {
         if (!BuildConfig.DEBUG || launchIntent == null) return
+        when (launchIntent.getStringExtra("debug_orientation")) {
+            "portrait" -> requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            "landscape" -> requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
         val action = launchIntent.getStringExtra("debug_open") ?: return
         uiHandler.post {
             when (action) {
@@ -589,6 +596,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         glView.onResume()
         liveHostManager.start()
+        headPoseSensor.displayRotation = currentDisplayRotation()
         hasRotationSensor = headPoseSensor.start { pose ->
             glView.spatialRenderer.sensorHeadPose = pose
             if (!initialPoseCentered) {
@@ -1360,6 +1368,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setStereoMode(enabled: Boolean) {
+        requestedOrientation = if (enabled) {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        }
         glView.spatialRenderer.stereoEnabled = enabled
         glView.spatialRenderer.viewerProfile = activeViewerProfile
         updateMonoscopicChipVisibility()
@@ -1644,8 +1657,8 @@ class MainActivity : AppCompatActivity() {
 
         val markers = if (overlayOpen) emptyList() else sceneGraph.computeOffscreenMarkers(
             headPose = pose,
-            horizontalFovDeg = 104f,
-            verticalFovDeg = 64f,
+            horizontalFovDeg = glView.spatialRenderer.effectiveHorizontalFovDeg(),
+            verticalFovDeg = glView.spatialRenderer.effectiveVerticalFovDeg(),
         )
         if (markers.isEmpty()) {
             edgeMarkersText.visibility = View.GONE
@@ -1961,6 +1974,57 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun currentDisplayRotation(): Int =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            display?.rotation ?: Surface.ROTATION_0
+        } else {
+            windowManager.defaultDisplay.rotation
+        }
+
+    private fun applyCameraSurfaceAspect(bufferSize: android.util.Size?) {
+        val sz = bufferSize ?: return
+        val parent = cameraDirectSurfaceView.parent as? View ?: return
+        val pw = parent.width
+        val ph = parent.height
+        if (pw <= 0 || ph <= 0) {
+            parent.post { applyCameraSurfaceAspect(sz) }
+            return
+        }
+        val rot = currentDisplayRotation()
+        val isPortraitDisplay = rot == Surface.ROTATION_0 || rot == Surface.ROTATION_180
+        val dispW = if (isPortraitDisplay && sz.width > sz.height) sz.height else if (!isPortraitDisplay && sz.height > sz.width) sz.height else sz.width
+        val dispH = if (isPortraitDisplay && sz.width > sz.height) sz.width else if (!isPortraitDisplay && sz.height > sz.width) sz.width else sz.height
+        val bufAspect = dispW.toFloat() / dispH.coerceAtLeast(1).toFloat()
+        val parentAspect = pw.toFloat() / ph.coerceAtLeast(1).toFloat()
+        val targetW: Int
+        val targetH: Int
+        if (bufAspect > parentAspect) {
+            targetH = ph
+            targetW = (ph * bufAspect).toInt().coerceAtLeast(pw)
+        } else {
+            targetW = pw
+            targetH = (pw / bufAspect).toInt().coerceAtLeast(ph)
+        }
+        val curLp = cameraDirectSurfaceView.layoutParams
+        if (curLp == null || curLp.width != targetW || curLp.height != targetH) {
+            cameraDirectSurfaceView.layoutParams = FrameLayout.LayoutParams(targetW, targetH, android.view.Gravity.CENTER)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        headPoseSensor.displayRotation = currentDisplayRotation()
+        headPoseSensor.recenterZero()
+        cameraDirectSurfaceView.post {
+            applyCameraSurfaceAspect(lastCameraPreviewSize)
+            if (currentEnvironment.usesCamera && hasCameraPermission()) {
+                startCameraIfReady()
+            }
+            syncPanelsToRenderer()
+        }
+    }
+
     private fun startCameraIfReady() {
         val analyzer: ((androidx.camera.core.ImageProxy) -> Unit)? =
             if (handTrackingRequested && handTracker.isEnabled()) {
@@ -1972,6 +2036,7 @@ class MainActivity : AppCompatActivity() {
         val targetRes = android.util.Size(step.cameraWidth, step.cameraHeight)
         val useDirectSurface = !glView.spatialRenderer.stereoEnabled && currentEnvironment.usesCamera
         val directSurf = directCameraSurface
+        val dispRot = currentDisplayRotation()
 
         val onCameraState: (CameraState) -> Unit = { state ->
             runOnUiThread {
@@ -2010,7 +2075,12 @@ class MainActivity : AppCompatActivity() {
                 lifecycleOwner = this,
                 displaySurface = directSurf,
                 targetResolution = targetRes,
+                displayRotation = dispRot,
                 frameAnalyzer = analyzer,
+                onPreviewResolution = { sz ->
+                    lastCameraPreviewSize = sz
+                    runOnUiThread { applyCameraSurfaceAspect(sz) }
+                },
                 onStateChanged = onCameraState,
             )
             return
@@ -2021,6 +2091,7 @@ class MainActivity : AppCompatActivity() {
             lifecycleOwner = this,
             surfaceTexture = st,
             targetResolution = targetRes,
+            displayRotation = dispRot,
             frameAnalyzer = analyzer,
             onStateChanged = onCameraState,
         )
