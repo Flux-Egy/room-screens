@@ -26,7 +26,7 @@ class SpatialModelsTest {
         assertFalse(flatPanel.isCurved)
         assertEquals(1, flatPanel.curveSegments)
         assertTrue(widePanel.isCurved)
-        assertTrue(widePanel.curveSegments in 8..16)
+        assertEquals(24, widePanel.curveSegments)
     }
 
     @Test
@@ -71,5 +71,40 @@ class SpatialModelsTest {
         look.reset()
         assertEquals(0f, look.yawDeg, 0.001f)
         assertEquals(0f, look.pitchDeg, 0.001f)
+    }
+
+    @Test
+    fun touchLookControllerInertiaCoastsAndDecaysSmoothly() {
+        val look = TouchLookController()
+        look.beginDrag()
+        // Swipe left across portrait screen -> positive yaw velocity
+        look.onDragNormalized(dxPx = -120f, dyPx = 20f, viewportWidthPx = 1280f, viewportHeightPx = 2772f, dtSec = 0.016f)
+        val yawAtRelease = look.yawDeg
+        assertTrue(yawAtRelease > 0f)
+        assertTrue(look.angularSpeedDegPerSec > 10f)
+
+        look.endDrag()
+        val initialSpeed = look.angularSpeedDegPerSec
+        var active = true
+        for (i in 0 until 60) {
+            active = look.stepInertia(0.016f)
+        }
+        assertTrue(look.yawDeg > yawAtRelease)
+        assertTrue(look.angularSpeedDegPerSec < initialSpeed * 0.1f)
+        // After sufficient damping frames, inertia settles cleanly
+        for (i in 0 until 120) {
+            active = look.stepInertia(0.016f)
+        }
+        assertFalse(active)
+        assertEquals(0f, look.angularSpeedDegPerSec, 0.001f)
+    }
+
+    @Test
+    fun touchLookControllerSensitivityMatchesPortraitAndLandscape() {
+        val portrait = TouchLookController()
+        val landscape = TouchLookController()
+        portrait.onDragNormalized(dxPx = -100f, dyPx = 0f, viewportWidthPx = 1280f, viewportHeightPx = 2772f, dtSec = 0.016f)
+        landscape.onDragNormalized(dxPx = -100f, dyPx = 0f, viewportWidthPx = 2772f, viewportHeightPx = 1280f, dtSec = 0.016f)
+        assertEquals(portrait.yawDeg, landscape.yawDeg, 0.001f)
     }
 }

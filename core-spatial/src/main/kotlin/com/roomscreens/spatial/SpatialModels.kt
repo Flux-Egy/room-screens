@@ -1,8 +1,11 @@
 package com.roomscreens.spatial
 
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -92,7 +95,7 @@ data class PanelRecord(
     val isCurved: Boolean get() = widthDeg >= SpatialConstants.CURVATURE_THRESHOLD_DEG
 
     val curveSegments: Int
-        get() = if (!isCurved) 1 else ((widthDeg / 6f).toInt()).coerceIn(8, 16)
+        get() = if (!isCurved) 1 else 24
 
     val needsEnlargeHint: Boolean
         get() = contentType == PanelContentType.WEB && widthDeg < SpatialConstants.MIN_TEXT_PANEL_WIDTH_DEG
@@ -124,18 +127,98 @@ object SpatialConstants {
 }
 
 class TouchLookController(
-    var yawDeg: Float = 0f,
-    var pitchDeg: Float = 0f,
+    @Volatile var yawDeg: Float = 0f,
+    @Volatile var pitchDeg: Float = 0f,
     private val sensitivityDegPerPx: Float = 0.12f,
 ) {
+    @Volatile private var velocityYawDegPerSec: Float = 0f
+    @Volatile private var velocityPitchDegPerSec: Float = 0f
+    @Volatile private var dragging: Boolean = false
+
+    val angularSpeedDegPerSec: Float
+        get() = hypot(velocityYawDegPerSec.toDouble(), velocityPitchDegPerSec.toDouble()).toFloat()
+
+    @Synchronized
+    fun beginDrag() {
+        dragging = true
+        velocityYawDegPerSec = 0f
+        velocityPitchDegPerSec = 0f
+    }
+
+    @Synchronized
     fun onDrag(dxPx: Float, dyPx: Float) {
         yawDeg = SpatialConstants.normalizeAngleDeg(yawDeg - dxPx * sensitivityDegPerPx)
         pitchDeg = (pitchDeg + dyPx * sensitivityDegPerPx).coerceIn(-80f, 80f)
     }
 
+    @Synchronized
+    fun onDragNormalized(
+        dxPx: Float,
+        dyPx: Float,
+        viewportWidthPx: Float,
+        viewportHeightPx: Float,
+        dtSec: Float = 0.016f,
+    ) {
+        val refPx = minOf(viewportWidthPx, viewportHeightPx).coerceAtLeast(320f)
+        val degPerPx = 95f / refPx
+        val dYaw = -dxPx * degPerPx
+        val dPitch = dyPx * degPerPx
+        yawDeg = SpatialConstants.normalizeAngleDeg(yawDeg + dYaw)
+        pitchDeg = (pitchDeg + dPitch).coerceIn(-80f, 80f)
+
+        val safeDt = dtSec.coerceIn(0.004f, 0.08f)
+        val instYawVel = (dYaw / safeDt).coerceIn(-360f, 360f)
+        val instPitchVel = (dPitch / safeDt).coerceIn(-240f, 240f)
+        velocityYawDegPerSec = velocityYawDegPerSec * 0.45f + instYawVel * 0.55f
+        velocityPitchDegPerSec = velocityPitchDegPerSec * 0.45f + instPitchVel * 0.55f
+    }
+
+    @Synchronized
+    fun endDrag() {
+        dragging = false
+    }
+
+    @Synchronized
+    fun stopInertia() {
+        velocityYawDegPerSec = 0f
+        velocityPitchDegPerSec = 0f
+    }
+
+    @Synchronized
+    fun stepInertia(dtSec: Float, dampingPerSec: Float = 7.5f): Boolean {
+        if (dragging) return false
+        if (abs(velocityYawDegPerSec) < 0.35f && abs(velocityPitchDegPerSec) < 0.35f) {
+            velocityYawDegPerSec = 0f
+            velocityPitchDegPerSec = 0f
+            return false
+        }
+        val safeDt = dtSec.coerceIn(0.001f, 0.05f)
+        yawDeg = SpatialConstants.normalizeAngleDeg(yawDeg + velocityYawDegPerSec * safeDt)
+        val nextPitch = pitchDeg + velocityPitchDegPerSec * safeDt
+        if (nextPitch <= -80f || nextPitch >= 80f) {
+            pitchDeg = nextPitch.coerceIn(-80f, 80f)
+            velocityPitchDegPerSec = 0f
+        } else {
+            pitchDeg = nextPitch
+        }
+        val decay = exp((-dampingPerSec * safeDt).toDouble()).toFloat()
+        velocityYawDegPerSec *= decay
+        velocityPitchDegPerSec *= decay
+        if (abs(velocityYawDegPerSec) < 0.35f && abs(velocityPitchDegPerSec) < 0.35f) {
+            velocityYawDegPerSec = 0f
+            velocityPitchDegPerSec = 0f
+            return false
+        }
+        return true
+    }
+
+    @Synchronized
     fun reset() {
         yawDeg = 0f
         pitchDeg = 0f
+        velocityYawDegPerSec = 0f
+        velocityPitchDegPerSec = 0f
+        dragging = false
     }
 
     fun forwardRay(): Vec3 {
@@ -172,6 +255,7 @@ object RayPanelIntersection {
         val v: Float,
         val chromeSlotIndex: Int = -1,
         val distance: Float,
+        val isLeftCorner: Boolean = false,
     )
 
     /**
@@ -179,49 +263,59 @@ object RayPanelIntersection {
      * to the viewing sphere at [panel.pose]. Returns UV in [0..1] x [0..1] if hit.
      */
     fun intersect(rayDir: Vec3, panel: PanelRecord): Hit? {
-        val full = intersectExtended(rayDir, panel, maxV = 1.0f) ?: return null
-        return Hit(full.panelId, full.distance, full.u, full.v)
+        val full = intersectExtended(rayDir, panel, maxV = 1.0f, padU = 0f) ?: return null
+        return Hit(full.panelId, full.distance, full.u.coerceIn(0f, 1f), full.v)
     }
 
     /**
-     * Intersects a ray against the full window assembly: content quad, bottom-right resize
-     * corner bracket, attached 6-slot bottom control bar (v in 1.01..1.14), and handle bar
-     * (v in 1.14..1.24).
+     * Intersects a ray against the full window assembly: content quad, bottom-left and
+     * bottom-right resize corner arcs, attached 6-slot bottom control bar (v in 1.0..1.145),
+     * and generous ergonomic thumb grab bar (v in 1.145..1.35).
      */
     fun intersectWithChrome(rayDir: Vec3, panel: PanelRecord): PanelChromeHit? {
-        val raw = intersectExtended(rayDir, panel, maxV = 1.24f) ?: return null
+        val raw = intersectExtended(rayDir, panel, maxV = 1.35f, padU = 0.045f) ?: return null
         val u = raw.u
         val v = raw.v
+        val clampedU = u.coerceIn(0f, 1f)
         return when {
-            u >= 0.84f && v in 0.84f..1.04f -> PanelChromeHit(
+            u in 0.84f..1.045f && v in 0.84f..1.045f -> PanelChromeHit(
                 panelId = panel.id,
                 zone = PanelHitZone.CORNER_RESIZE,
-                u = u,
+                u = clampedU,
                 v = v,
                 distance = raw.distance,
+                isLeftCorner = false,
             )
-            v in 0f..1.0f -> PanelChromeHit(
+            u in -0.045f..0.16f && v in 0.84f..1.045f -> PanelChromeHit(
+                panelId = panel.id,
+                zone = PanelHitZone.CORNER_RESIZE,
+                u = clampedU,
+                v = v,
+                distance = raw.distance,
+                isLeftCorner = true,
+            )
+            u in 0f..1.0f && v in 0f..1.0f -> PanelChromeHit(
                 panelId = panel.id,
                 zone = PanelHitZone.CONTENT,
-                u = u,
+                u = clampedU,
                 v = v,
                 distance = raw.distance,
             )
-            v in 1.0f..1.14f && u in 0.14f..0.86f -> {
-                val slot = (((u - 0.14f) / 0.72f) * 6f).toInt().coerceIn(0, 5)
+            v in 1.0f..1.145f && u in 0.12f..0.88f -> {
+                val slot = (((clampedU - 0.14f) / 0.72f) * 6f).toInt().coerceIn(0, 5)
                 PanelChromeHit(
                     panelId = panel.id,
                     zone = PanelHitZone.CHROME_BAR,
-                    u = u,
+                    u = clampedU,
                     v = v,
                     chromeSlotIndex = slot,
                     distance = raw.distance,
                 )
             }
-            v in 1.14f..1.24f && u in 0.24f..0.76f -> PanelChromeHit(
+            v in 1.145f..1.35f && u in 0.14f..0.86f -> PanelChromeHit(
                 panelId = panel.id,
                 zone = PanelHitZone.HANDLE_BAR,
-                u = u,
+                u = clampedU,
                 v = v,
                 distance = raw.distance,
             )
@@ -229,7 +323,7 @@ object RayPanelIntersection {
         }
     }
 
-    private fun intersectExtended(rayDir: Vec3, panel: PanelRecord, maxV: Float): Hit? {
+    private fun intersectExtended(rayDir: Vec3, panel: PanelRecord, maxV: Float, padU: Float = 0f): Hit? {
         val dir = rayDir.normalized()
         val center = panel.pose.toCartesian()
         // Panel faces the origin: normal points from panel center toward origin.
@@ -243,18 +337,19 @@ object RayPanelIntersection {
         val rel = hitPoint - center
 
         val worldUp = Vec3(0f, 1f, 0f)
-        val right = normal.cross(worldUp).let {
+        val right = worldUp.cross(normal).let {
             if (it.length() < 1e-4f) Vec3(1f, 0f, 0f) else it.normalized()
         }
-        val up = right.cross(normal).normalized()
+        val up = normal.cross(right).normalized()
 
         val halfW = panel.widthMeters / 2f
         val halfH = panel.heightMeters / 2f
         val localX = rel.dot(right)
         val localY = rel.dot(up)
 
-        if (kotlin.math.abs(localX) > halfW) return null
-        val u = ((localX + halfW) / (2f * halfW)).coerceIn(0f, 1f)
+        val maxAbsX = halfW * (1f + 2f * padU)
+        if (kotlin.math.abs(localX) > maxAbsX) return null
+        val u = (localX + halfW) / (2f * halfW)
         val v = 1f - (localY + halfH) / (2f * halfH)
         if (v < 0f || v > maxV) return null
         return Hit(panel.id, t, u, v)

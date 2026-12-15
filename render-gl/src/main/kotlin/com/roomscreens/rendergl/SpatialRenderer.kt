@@ -3,9 +3,11 @@ package com.roomscreens.rendergl
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.SurfaceTexture
 import android.opengl.GLES11Ext
 import android.opengl.GLES30
@@ -18,10 +20,12 @@ import com.roomscreens.spatial.PanelRecord
 import com.roomscreens.spatial.RayPanelIntersection
 import com.roomscreens.spatial.SpatialConstants
 import com.roomscreens.spatial.TouchLookController
+import com.roomscreens.spatial.Vec3
 import com.roomscreens.spatial.ViewerProfile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.nio.ShortBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
@@ -81,6 +85,8 @@ class SpatialRenderer(
     private var cameraTextureId = 0
     private var panoramaTextureId = 0
     @Volatile private var pendingPanoramaBitmap: Bitmap? = null
+    @Volatile private var lastPanoramaBitmap: Bitmap? = null
+    private var hasPanoramaTexture = false
     private var cameraSurfaceTexture: SurfaceTexture? = null
     private val pendingCameraFrames = AtomicInteger(0)
     private val stMatrix = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
@@ -119,6 +125,8 @@ class SpatialRenderer(
     private val animatedPoses = HashMap<String, AnimatedPose>()
 
     private val projectionMatrix = FloatArray(16)
+    private val rotationOnlyViewMatrix = FloatArray(16)
+    private val skyVpMatrix = FloatArray(16)
     private val viewMatrix = FloatArray(16)
     private val modelMatrix = FloatArray(16)
     private val mvpMatrix = FloatArray(16)
@@ -134,6 +142,18 @@ class SpatialRenderer(
             -1f, 1f, 0f, 1f,
             1f, 1f, 1f, 1f,
         ),
+    )
+
+    private val skySphereMesh: SkySphereBuffers = buildSkySphereBuffers(
+        lonSegments = SKY_SPHERE_LON_SEGMENTS,
+        latSegments = SKY_SPHERE_LAT_SEGMENTS,
+        radius = SKY_SPHERE_RADIUS_M,
+    )
+
+    private class SkySphereBuffers(
+        val vertexBuffer: FloatBuffer,
+        val indexBuffer: ShortBuffer,
+        val indexCount: Int,
     )
 
     fun effectiveHeadPose(): HeadPose {
@@ -169,6 +189,7 @@ class SpatialRenderer(
     }
 
     fun updateEnvironmentBitmap(bitmap: Bitmap) {
+        lastPanoramaBitmap = bitmap
         pendingPanoramaBitmap = bitmap
     }
 
@@ -249,7 +270,7 @@ class SpatialRenderer(
 
         oesProgram = buildProgram(BG_VERTEX_SHADER, OES_FRAGMENT_SHADER)
         gradientProgram = buildProgram(BG_VERTEX_SHADER, GRADIENT_FRAGMENT_SHADER)
-        panoramaProgram = buildProgram(BG_VERTEX_SHADER, PANORAMA_FRAGMENT_SHADER)
+        panoramaProgram = buildProgram(SKY_SPHERE_VERTEX_SHADER, SKY_SPHERE_FRAGMENT_SHADER)
         panelProgram = buildProgram(PANEL_VERTEX_SHADER, PANEL_FRAGMENT_SHADER)
         oesPanelProgram = buildProgram(PANEL_VERTEX_SHADER, OES_PANEL_FRAGMENT_SHADER)
         chromeProgram = buildProgram(PANEL_VERTEX_SHADER, CHROME_FRAGMENT_SHADER)
@@ -265,6 +286,10 @@ class SpatialRenderer(
 
         cameraTextureId = createExternalTexture()
         panoramaTextureId = create2DTexture()
+        hasPanoramaTexture = false
+        if (pendingPanoramaBitmap == null) {
+            lastPanoramaBitmap?.takeIf { !it.isRecycled }?.let { pendingPanoramaBitmap = it }
+        }
         val st = SurfaceTexture(cameraTextureId)
         st.setOnFrameAvailableListener { pendingCameraFrames.incrementAndGet() }
         cameraSurfaceTexture = st
@@ -285,6 +310,7 @@ class SpatialRenderer(
             lastSpringDtSec = (dtMs / 1000f).coerceIn(0.001f, 0.05f)
         }
         lastRenderNs = now
+        touchLook.stepInertia(lastSpringDtSec)
 
         var pending = pendingCameraFrames.getAndSet(0)
         if (pending > 0) {
@@ -312,12 +338,16 @@ class SpatialRenderer(
 
         uploadPendingPanelBitmaps()
         val panoBmp = pendingPanoramaBitmap
-        if (panoBmp != null) {
+        if (panoBmp != null && !panoBmp.isRecycled) {
             pendingPanoramaBitmap = null
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, panoramaTextureId)
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
             GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, panoBmp, 0)
+            GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+            hasPanoramaTexture = true
         }
 
         val useDirectUnderlay = directCameraSurfaceActive && !stereoEnabled && !panoramaBackgroundEnabled
@@ -375,10 +405,49 @@ class SpatialRenderer(
         useDirectUnderlay: Boolean,
     ) {
         GLES30.glViewport(vpX, vpY, vpW, vpH)
-        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
 
-        if (panoramaBackgroundEnabled) {
-            drawPanoramaBackground(effectiveHeadPose())
+        val aspect = vpW.toFloat() / vpH.coerceAtLeast(1).toFloat()
+        val fov = effectiveVerticalFovDeg(vpW, vpH)
+        Matrix.perspectiveM(projectionMatrix, 0, fov, aspect, 0.1f, 50f)
+
+        val pose = effectiveHeadPose()
+        val lookRay = pose.forwardRay()
+        val rollRad = Math.toRadians(pose.rollDeg.toDouble())
+        val worldUp = Vec3(0f, 1f, 0f)
+        val camRight = lookRay.cross(worldUp).let {
+            if (it.length() < 1e-4f) Vec3(1f, 0f, 0f) else it.normalized()
+        }
+        val camUp0 = camRight.cross(lookRay).normalized()
+        val cosRoll = cos(rollRad).toFloat()
+        val sinRoll = sin(rollRad).toFloat()
+        val upX = camUp0.x * cosRoll + camRight.x * sinRoll
+        val upY = camUp0.y * cosRoll + camRight.y * sinRoll
+        val upZ = camUp0.z * cosRoll + camRight.z * sinRoll
+
+        Matrix.setLookAtM(
+            rotationOnlyViewMatrix,
+            0,
+            0f, 0f, 0f,
+            lookRay.x, lookRay.y, lookRay.z,
+            upX, upY, upZ,
+        )
+        Matrix.multiplyMM(skyVpMatrix, 0, projectionMatrix, 0, rotationOnlyViewMatrix, 0)
+
+        val eyeX = camRight.x * eyeOffsetX
+        val eyeY = camRight.y * eyeOffsetX
+        val eyeZ = camRight.z * eyeOffsetX
+        Matrix.setLookAtM(
+            viewMatrix,
+            0,
+            eyeX, eyeY, eyeZ,
+            eyeX + lookRay.x, eyeY + lookRay.y, eyeZ + lookRay.z,
+            upX, upY, upZ,
+        )
+        Matrix.multiplyMM(vpMatrix, 0, projectionMatrix, 0, viewMatrix, 0)
+
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        if (panoramaBackgroundEnabled && hasPanoramaTexture) {
+            drawPanoramaBackground(skyVpMatrix)
         } else if (useDirectUnderlay) {
             // Hardware SurfaceView beneath this translucent GLSurfaceView displays camera frames directly
         } else if (cameraBackgroundEnabled) {
@@ -388,23 +457,7 @@ class SpatialRenderer(
         }
 
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
-        val aspect = vpW.toFloat() / vpH.coerceAtLeast(1).toFloat()
-        val fov = effectiveVerticalFovDeg(vpW, vpH)
-        Matrix.perspectiveM(projectionMatrix, 0, fov, aspect, 0.1f, 50f)
-
-        val pose = effectiveHeadPose()
-        val lookRay = pose.forwardRay()
-        val rollRad = Math.toRadians(pose.rollDeg.toDouble())
-        val upX = sin(rollRad).toFloat()
-        val upY = cos(rollRad).toFloat()
-        Matrix.setLookAtM(
-            viewMatrix,
-            0,
-            eyeOffsetX, 0f, 0f,
-            eyeOffsetX + lookRay.x, lookRay.y, lookRay.z,
-            upX, upY, 0f,
-        )
-        Matrix.multiplyMM(vpMatrix, 0, projectionMatrix, 0, viewMatrix, 0)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
 
         if (!suppressPanelsForLauncher && !suppressPanelsForFocusedOverlay) {
             for (panel in activePanels.sortedBy { it.zOrder }) {
@@ -456,7 +509,15 @@ class SpatialRenderer(
         if (live == null && fallbackTex == null) return
 
         val bend = curvatureStrength.coerceIn(0f, 1f)
-        val contentMesh = buildStripMesh(panel, bend, vTop = 0f, vBot = 1f, heightScale = 1f, yOffset = 0f)
+        val contentMesh = buildStripMesh(
+            panel = panel,
+            bendAmount = bend,
+            vTop = 0f,
+            vBot = 1f,
+            heightScale = 1f,
+            yOffset = 0f,
+            padV = PANEL_SHADOW_PAD_V,
+        )
 
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
@@ -524,6 +585,7 @@ class SpatialRenderer(
         vBot: Float,
         heightScale: Float,
         yOffset: Float,
+        padV: Float = 0f,
     ): FloatArray {
         val segments = panel.curveSegments
         val data = FloatArray((segments + 1) * 2 * 5)
@@ -532,6 +594,8 @@ class SpatialRenderer(
         val centerEl = Math.toRadians(panel.pose.elevationDeg.toDouble())
         val halfW = panel.widthMeters / 2f
         val halfH = (panel.heightMeters / 2f) * heightScale
+        val padMeters = panel.heightMeters * padV
+        val padU = if (panel.widthMeters > 1e-4f) padMeters / panel.widthMeters else 0f
         val widthRad = Math.toRadians(panel.widthDeg.toDouble())
 
         val cx = (r * cos(centerEl) * sin(centerAz)).toFloat()
@@ -540,9 +604,17 @@ class SpatialRenderer(
         val rightX = cos(centerAz).toFloat()
         val rightZ = sin(centerAz).toFloat()
 
+        val uStart = -padU
+        val uSpan = 1f + 2f * padU
+        val meshTopY = cy + halfH + padMeters
+        val meshBotY = cy - halfH - padMeters
+        val meshVTop = vTop - padV
+        val meshVBot = vBot + padV
+
         var idx = 0
         for (i in 0..segments) {
-            val u = i.toFloat() / segments.toFloat()
+            val t = i.toFloat() / segments.toFloat()
+            val u = uStart + t * uSpan
             val xLocal = (u - 0.5f) * 2f * halfW
             val flatX = cx + xLocal * rightX
             val flatZ = cz + xLocal * rightZ
@@ -561,27 +633,27 @@ class SpatialRenderer(
             }
 
             data[idx++] = px
-            data[idx++] = cy + halfH
+            data[idx++] = meshTopY
             data[idx++] = pz
             data[idx++] = u
-            data[idx++] = vTop
+            data[idx++] = meshVTop
 
             data[idx++] = px
-            data[idx++] = cy - halfH
+            data[idx++] = meshBotY
             data[idx++] = pz
             data[idx++] = u
-            data[idx++] = vBot
+            data[idx++] = meshVBot
         }
         return data
     }
 
     private fun buildChromeStripMesh(panel: PanelRecord, bendAmount: Float): FloatArray {
         val h = panel.heightMeters
-        val chromeH = h * 0.24f
-        val topY = -(h / 2f) - 0.015f
+        val chromeH = h * 0.25f
+        val topY = -(h / 2f) - h * 0.015f
         val centerY = topY - chromeH / 2f
         val fakePanel = panel.copy(aspectRatio = panel.widthMeters / chromeH.coerceAtLeast(0.05f))
-        return buildStripMesh(fakePanel, bendAmount, vTop = 0f, vBot = 1f, heightScale = 1f, yOffset = centerY)
+        return buildStripMesh(fakePanel, bendAmount, vTop = 0f, vBot = 1f, heightScale = 1f, yOffset = centerY, padV = 0f)
     }
 
     private fun getOrCreateChromeTexture(isPlaying: Boolean, handleTinted: Boolean, highlighted: Boolean): Int {
@@ -649,30 +721,77 @@ class SpatialRenderer(
         GLES30.glDisableVertexAttribArray(uvLoc)
     }
 
-    private fun drawPanoramaBackground(pose: HeadPose) {
+    private fun drawPanoramaBackground(skyVp: FloatArray) {
+        GLES30.glDepthMask(false)
         GLES30.glUseProgram(panoramaProgram)
         val posLoc = GLES30.glGetAttribLocation(panoramaProgram, "aPosition")
         val uvLoc = GLES30.glGetAttribLocation(panoramaProgram, "aTexCoord")
-        val yawLoc = GLES30.glGetUniformLocation(panoramaProgram, "uYawNorm")
-        val pitchLoc = GLES30.glGetUniformLocation(panoramaProgram, "uPitchNorm")
-        val texLoc = GLES30.glGetUniformLocation(panoramaProgram, "uPanoTex")
-
-        GLES30.glUniform1f(yawLoc, pose.yawDeg / 360f)
-        GLES30.glUniform1f(pitchLoc, pose.pitchDeg / 180f)
+        GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(panoramaProgram, "uMvpMatrix"), 1, false, skyVp, 0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, panoramaTextureId)
-        GLES30.glUniform1i(texLoc, 0)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(panoramaProgram, "uPanoTex"), 0)
 
-        fullScreenQuad.position(0)
+        val vBuf = skySphereMesh.vertexBuffer
+        val iBuf = skySphereMesh.indexBuffer
+        vBuf.position(0)
         GLES30.glEnableVertexAttribArray(posLoc)
-        GLES30.glVertexAttribPointer(posLoc, 2, GLES30.GL_FLOAT, false, 16, fullScreenQuad)
-        fullScreenQuad.position(2)
+        GLES30.glVertexAttribPointer(posLoc, 3, GLES30.GL_FLOAT, false, 20, vBuf)
+        vBuf.position(3)
         GLES30.glEnableVertexAttribArray(uvLoc)
-        GLES30.glVertexAttribPointer(uvLoc, 2, GLES30.GL_FLOAT, false, 16, fullScreenQuad)
+        GLES30.glVertexAttribPointer(uvLoc, 2, GLES30.GL_FLOAT, false, 20, vBuf)
 
-        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        iBuf.position(0)
+        GLES30.glDrawElements(GLES30.GL_TRIANGLES, skySphereMesh.indexCount, GLES30.GL_UNSIGNED_SHORT, iBuf)
         GLES30.glDisableVertexAttribArray(posLoc)
         GLES30.glDisableVertexAttribArray(uvLoc)
+        GLES30.glDepthMask(true)
+    }
+
+    private fun buildSkySphereBuffers(lonSegments: Int, latSegments: Int, radius: Float): SkySphereBuffers {
+        val verts = FloatArray((lonSegments + 1) * (latSegments + 1) * 5)
+        var vIdx = 0
+        for (lat in 0..latSegments) {
+            val v = lat.toFloat() / latSegments.toFloat()
+            val theta = (0.5 - v.toDouble()) * PI
+            val cosTheta = cos(theta)
+            val sinTheta = sin(theta)
+            for (lon in 0..lonSegments) {
+                val u = lon.toFloat() / lonSegments.toFloat()
+                val phi = (u.toDouble() - 0.5) * 2.0 * PI
+                val x = (radius * cosTheta * sin(phi)).toFloat()
+                val y = (radius * sinTheta).toFloat()
+                val z = (-radius * cosTheta * cos(phi)).toFloat()
+                verts[vIdx++] = x
+                verts[vIdx++] = y
+                verts[vIdx++] = z
+                verts[vIdx++] = u
+                verts[vIdx++] = v
+            }
+        }
+
+        val indices = ShortArray(lonSegments * latSegments * 6)
+        var iIdx = 0
+        val stride = lonSegments + 1
+        for (lat in 0 until latSegments) {
+            for (lon in 0 until lonSegments) {
+                val a = (lat * stride + lon).toShort()
+                val b = (lat * stride + lon + 1).toShort()
+                val c = ((lat + 1) * stride + lon).toShort()
+                val d = ((lat + 1) * stride + lon + 1).toShort()
+                // Inside-facing CCW triangles as viewed from the sphere center
+                indices[iIdx++] = a
+                indices[iIdx++] = c
+                indices[iIdx++] = b
+                indices[iIdx++] = b
+                indices[iIdx++] = c
+                indices[iIdx++] = d
+            }
+        }
+        return SkySphereBuffers(
+            vertexBuffer = createFloatBuffer(verts),
+            indexBuffer = createShortBuffer(indices),
+            indexCount = indices.size,
+        )
     }
 
     private fun drawGradientBackground() {
@@ -752,85 +871,187 @@ class SpatialRenderer(
                 position(0)
             }
 
+    private fun createShortBuffer(values: ShortArray): ShortBuffer =
+        ByteBuffer.allocateDirect(values.size * 2)
+            .order(ByteOrder.nativeOrder())
+            .asShortBuffer()
+            .apply {
+                put(values)
+                position(0)
+            }
+
     companion object {
+        private const val SKY_SPHERE_LON_SEGMENTS = 32
+        private const val SKY_SPHERE_LAT_SEGMENTS = 16
+        private const val SKY_SPHERE_RADIUS_M = 25f
+        private const val PANEL_SHADOW_PAD_V = 0.036f
+
         fun renderChromeStripBitmap(
             isPlaying: Boolean,
             handleTinted: Boolean,
             highlighted: Boolean,
         ): Bitmap {
-            val w = 768
-            val h = 144
+            val w = 1024
+            val h = 160
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
 
-            val pillRect = RectF(w * 0.13f, 10f, w * 0.87f, 92f)
-            val pillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (highlighted) Color.argb(232, 30, 35, 48) else Color.argb(223, 20, 23, 32)
+            val pillRect = RectF(w * 0.12f, 10f, w * 0.88f, 92f)
+            val pillRadius = pillRect.height() / 2f
+
+            // Soft layered outer shadow beneath the frosted glass pill
+            val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            for (step in 3 downTo 1) {
+                val expand = step * 3.5f
+                shadowPaint.color = Color.argb(26 / step, 4, 6, 12)
+                canvas.drawRoundRect(
+                    RectF(
+                        pillRect.left - expand,
+                        pillRect.top - expand * 0.4f + step * 2.2f,
+                        pillRect.right + expand,
+                        pillRect.bottom + expand + step * 2.2f,
+                    ),
+                    pillRadius + expand,
+                    pillRadius + expand,
+                    shadowPaint,
+                )
             }
+
+            // Sleek dark frosted glass pill (#E0121620 unfocused, subtle luminous lift when focused)
+            val pillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (highlighted) Color.argb(0xEA, 0x18, 0x1E, 0x2C) else Color.argb(0xE0, 0x12, 0x16, 0x20)
+            }
+            canvas.drawRoundRect(pillRect, pillRadius, pillRadius, pillBg)
+
+            // Subtle upper glass specular sheen inside the pill
+            val pillSheen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, pillRect.top, 0f, pillRect.centerY(),
+                    Color.argb(if (highlighted) 42 else 26, 235, 245, 255),
+                    Color.TRANSPARENT,
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawRoundRect(pillRect, pillRadius, pillRadius, pillSheen)
+
+            // Refined 1.5px specular highlight border
             val pillStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = 2.6f
-                color = if (highlighted) Color.argb(215, 191, 224, 255) else Color.argb(110, 255, 255, 255)
+                strokeWidth = 1.6f
+                color = if (highlighted) Color.argb(210, 198, 228, 255) else Color.argb(96, 255, 255, 255)
             }
-            canvas.drawRoundRect(pillRect, 41f, 41f, pillBg)
-            canvas.drawRoundRect(pillRect, 41f, 41f, pillStroke)
+            canvas.drawRoundRect(pillRect, pillRadius, pillRadius, pillStroke)
 
             val vectorStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = 3.4f
+                strokeWidth = 3.8f
                 strokeCap = Paint.Cap.ROUND
                 strokeJoin = Paint.Join.ROUND
-                color = Color.WHITE
+                color = Color.argb(242, 244, 248, 255)
             }
             val vectorFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.FILL
-                color = Color.WHITE
+                color = Color.argb(242, 244, 248, 255)
             }
 
-            val innerStart = pillRect.left + 52f
-            val slotStep = (pillRect.width() - 104f) / 5f
+            // Align the 6 icon centers exactly with hit-test slots (u = 0.20 + i * 0.12)
             val cy = pillRect.centerY()
-            val iconHalf = 13f
+            val iconHalf = 14.5f
+            fun slotCx(index: Int): Float = w * (0.20f + index * 0.12f)
 
-            // Slot 0: Rewind / Back
-            drawRewindVector(canvas, innerStart + 0 * slotStep, cy, iconHalf, vectorStroke)
+            // Slot 0: Back / Rewind
+            drawRewindVector(canvas, slotCx(0), cy, iconHalf, vectorStroke)
+
             // Slot 1: Play / Pause white circle
-            val playCx = innerStart + 1 * slotStep
-            val activeCircle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(248, 255, 255, 255) }
-            canvas.drawCircle(playCx, cy, 27f, activeCircle)
-            vectorFill.color = Color.rgb(20, 23, 32)
+            val playCx = slotCx(1)
+            val activeCircle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(250, 255, 255, 255)
+            }
+            canvas.drawCircle(playCx, cy, 29f, activeCircle)
+            vectorFill.color = Color.rgb(0x12, 0x16, 0x20)
             if (isPlaying) {
-                canvas.drawRoundRect(playCx - 8f, cy - 9f, playCx - 2.5f, cy + 9f, 2f, 2f, vectorFill)
-                canvas.drawRoundRect(playCx + 2.5f, cy - 9f, playCx + 8f, cy + 9f, 2f, 2f, vectorFill)
+                canvas.drawRoundRect(playCx - 8.5f, cy - 10.5f, playCx - 2.5f, cy + 10.5f, 2.5f, 2.5f, vectorFill)
+                canvas.drawRoundRect(playCx + 2.5f, cy - 10.5f, playCx + 8.5f, cy + 10.5f, 2.5f, 2.5f, vectorFill)
             } else {
                 val playPath = Path().apply {
-                    moveTo(playCx - 6f, cy - 9f)
-                    lineTo(playCx + 9f, cy)
-                    lineTo(playCx - 6f, cy + 9f)
+                    moveTo(playCx - 6.5f, cy - 10.5f)
+                    lineTo(playCx + 11f, cy)
+                    lineTo(playCx - 6.5f, cy + 10.5f)
                     close()
                 }
                 canvas.drawPath(playPath, vectorFill)
             }
-            vectorFill.color = Color.WHITE
+            vectorFill.color = Color.argb(242, 244, 248, 255)
 
             // Slot 2: Forward
-            drawForwardVector(canvas, innerStart + 2 * slotStep, cy, iconHalf, vectorStroke)
-            // Slot 3: Speaker / Audio
-            drawVolumeVector(canvas, innerStart + 3 * slotStep, cy, iconHalf, vectorStroke)
-            // Slot 4: Expand / Curve
-            drawExpandVector(canvas, innerStart + 4 * slotStep, cy, iconHalf, vectorStroke)
-            // Slot 5: Red Close X
-            val closeCx = innerStart + 5 * slotStep
-            vectorStroke.color = Color.rgb(255, 107, 107)
-            canvas.drawLine(closeCx - 9f, cy - 9f, closeCx + 9f, cy + 9f, vectorStroke)
-            canvas.drawLine(closeCx + 9f, cy - 9f, closeCx - 9f, cy + 9f, vectorStroke)
-            vectorStroke.color = Color.WHITE
+            drawForwardVector(canvas, slotCx(2), cy, iconHalf, vectorStroke)
 
-            // Centred Meta Quest handle bar directly beneath chrome pill (pink when pinched)
-            val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (handleTinted) Color.rgb(255, 105, 180) else Color.argb(240, 235, 244, 255)
+            // Slot 3: Volume / Audio
+            drawVolumeVector(canvas, slotCx(3), cy, iconHalf, vectorStroke)
+
+            // Slot 4: Expand / Cinema Curve
+            drawExpandVector(canvas, slotCx(4), cy, iconHalf, vectorStroke)
+
+            // Slot 5: Red Close X inside a subtle soft red halo
+            val closeCx = slotCx(5)
+            val closeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(42, 255, 92, 108)
             }
-            canvas.drawRoundRect(RectF(w * 0.35f, 108f, w * 0.65f, 124f), 8f, 8f, handlePaint)
+            canvas.drawCircle(closeCx, cy, 23f, closeBg)
+            vectorStroke.color = Color.rgb(255, 108, 120)
+            canvas.drawLine(closeCx - 10f, cy - 10f, closeCx + 10f, cy + 10f, vectorStroke)
+            canvas.drawLine(closeCx + 10f, cy - 10f, closeCx - 10f, cy + 10f, vectorStroke)
+            vectorStroke.color = Color.argb(242, 244, 248, 255)
+
+            // Generous luminous grab bar directly underneath (luminous cyan-pink when dragged)
+            val handleRect = RectF(w * 0.30f, 110f, w * 0.70f, 130f)
+            val handleRadius = handleRect.height() / 2f
+
+            // Soft outer halo behind the grab bar
+            val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            for (step in 3 downTo 1) {
+                val pad = step * 4.5f
+                glowPaint.color = if (handleTinted) {
+                    Color.argb(58 / step, 96, 224, 255)
+                } else if (highlighted) {
+                    Color.argb(38 / step, 190, 226, 255)
+                } else {
+                    Color.argb(22 / step, 210, 228, 255)
+                }
+                canvas.drawRoundRect(
+                    RectF(
+                        handleRect.left - pad,
+                        handleRect.top - pad * 0.75f,
+                        handleRect.right + pad,
+                        handleRect.bottom + pad * 0.75f,
+                    ),
+                    handleRadius + pad,
+                    handleRadius + pad,
+                    glowPaint,
+                )
+            }
+
+            val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                if (handleTinted) {
+                    shader = LinearGradient(
+                        handleRect.left, 0f, handleRect.right, 0f,
+                        Color.rgb(58, 232, 255),
+                        Color.rgb(255, 94, 184),
+                        Shader.TileMode.CLAMP,
+                    )
+                } else {
+                    color = if (highlighted) Color.argb(245, 242, 249, 255) else Color.argb(218, 224, 234, 248)
+                }
+            }
+            canvas.drawRoundRect(handleRect, handleRadius, handleRadius, handlePaint)
+
+            // Crisp specular hairline on the grab bar
+            val handleBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 1.4f
+                color = if (handleTinted) Color.argb(220, 255, 255, 255) else Color.argb(135, 255, 255, 255)
+            }
+            canvas.drawRoundRect(handleRect, handleRadius, handleRadius, handleBorder)
             return bmp
         }
 
@@ -912,16 +1133,17 @@ class SpatialRenderer(
 
         private fun drawVolumeVector(canvas: Canvas, cx: Float, cy: Float, r: Float, p: Paint) {
             val spk = Path().apply {
-                moveTo(cx - r + 1f, cy - 4f)
-                lineTo(cx - 4f, cy - 4f)
-                lineTo(cx + 2f, cy - 9f)
-                lineTo(cx + 2f, cy + 9f)
-                lineTo(cx - 4f, cy + 4f)
-                lineTo(cx - r + 1f, cy + 4f)
+                moveTo(cx - r + 1f, cy - 4.5f)
+                lineTo(cx - 5f, cy - 4.5f)
+                lineTo(cx + 1.5f, cy - 10f)
+                lineTo(cx + 1.5f, cy + 10f)
+                lineTo(cx - 5f, cy + 4.5f)
+                lineTo(cx - r + 1f, cy + 4.5f)
                 close()
             }
             canvas.drawPath(spk, p)
-            canvas.drawArc(RectF(cx + 1f, cy - 6f, cx + r - 2f, cy + 6f), -55f, 110f, false, p)
+            canvas.drawArc(RectF(cx + 1.5f, cy - 6.5f, cx + r - 3.5f, cy + 6.5f), -52f, 104f, false, p)
+            canvas.drawArc(RectF(cx + 4.5f, cy - 10.5f, cx + r + 1.5f, cy + 10.5f), -48f, 96f, false, p)
         }
 
         private fun drawExpandVector(canvas: Canvas, cx: Float, cy: Float, r: Float, p: Paint) {
@@ -977,17 +1199,24 @@ class SpatialRenderer(
             }
         """
 
-        private const val PANORAMA_FRAGMENT_SHADER = """#version 300 es
+        private const val SKY_SPHERE_VERTEX_SHADER = """#version 300 es
+            uniform mat4 uMvpMatrix;
+            in vec3 aPosition;
+            in vec2 aTexCoord;
+            out vec2 vTexCoord;
+            void main() {
+                vTexCoord = aTexCoord;
+                gl_Position = uMvpMatrix * vec4(aPosition, 1.0);
+            }
+        """
+
+        private const val SKY_SPHERE_FRAGMENT_SHADER = """#version 300 es
             precision mediump float;
             uniform sampler2D uPanoTex;
-            uniform float uYawNorm;
-            uniform float uPitchNorm;
             in vec2 vTexCoord;
             out vec4 fragColor;
             void main() {
-                float u = fract(uYawNorm + (vTexCoord.x - 0.5) * 0.32 + 0.5);
-                float v = clamp(0.5 - uPitchNorm + (0.5 - vTexCoord.y) * 0.45, 0.01, 0.99);
-                fragColor = texture(uPanoTex, vec2(u, v));
+                fragColor = texture(uPanoTex, vTexCoord);
             }
         """
 
@@ -1011,17 +1240,45 @@ class SpatialRenderer(
             out vec4 fragColor;
             void main() {
                 vec2 p = (vTexCoord - vec2(0.5)) * vec2(uAspect, 1.0);
-                float r = 0.042;
+                float r = 0.040;
                 vec2 halfBox = vec2(0.5 * uAspect, 0.5) - vec2(r);
                 vec2 q = abs(p) - halfBox;
                 float sdf = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-                float mask = 1.0 - smoothstep(-0.004, 0.004, sdf);
-                if (mask < 0.01) discard;
-                vec4 c = texture(uPanelTex, vTexCoord);
-                float rim = (1.0 - smoothstep(0.0, 0.009, abs(sdf))) * mask;
-                vec3 rimTint = mix(vec3(1.0), vec3(0.75, 0.88, 1.0), uHighlight);
-                vec3 col = mix(c.rgb, rimTint, rim * mix(0.35, 0.85, uHighlight));
-                fragColor = vec4(col, c.a * mask);
+                float aa = max(fwidth(sdf), 0.0018);
+                float bodyMask = 1.0 - smoothstep(-aa, aa, sdf);
+
+                // Soft outer drop shadow feathered cleanly within the quad margin
+                vec2 sp = p - vec2(0.0, 0.007);
+                vec2 sq = abs(sp) - halfBox;
+                float shadowSdf = length(max(sq, 0.0)) + min(max(sq.x, sq.y), 0.0) - r;
+                float edgeFade = 1.0 - smoothstep(0.017, 0.035, sdf);
+                float shadowAlpha = exp(-max(shadowSdf, 0.0) * 95.0) * mix(0.36, 0.50, uHighlight) * edgeFade * (1.0 - bodyMask);
+
+                // Subtle bottom-left and bottom-right curved corner resize cues on focused windows
+                float cornerX = smoothstep(0.5 * uAspect - 0.105, 0.5 * uAspect - 0.070, abs(p.x));
+                float cornerY = smoothstep(0.5 - 0.105, 0.5 - 0.070, p.y);
+                float cornerArc = (1.0 - smoothstep(0.0018, 0.0052, abs(sdf - 0.011))) * cornerX * cornerY;
+                float cornerAlpha = cornerArc * mix(0.14, 0.86, uHighlight) * edgeFade;
+
+                vec4 c = texture(uPanelTex, clamp(vTexCoord, 0.0, 1.0));
+                float innerRim = (1.0 - smoothstep(0.0, 0.0075, -sdf)) * bodyMask;
+                float topSheen = (1.0 - smoothstep(0.0, 0.08, vTexCoord.y)) * bodyMask * mix(0.025, 0.065, uHighlight);
+                vec3 rimTint = mix(vec3(0.86, 0.91, 0.98), vec3(0.76, 0.91, 1.0), uHighlight);
+                vec3 bodyRgb = mix(c.rgb, rimTint, innerRim * mix(0.24, 0.78, uHighlight)) + vec3(0.85, 0.93, 1.0) * topSheen;
+
+                vec3 premul = vec3(0.015, 0.02, 0.04) * shadowAlpha;
+                float outA = shadowAlpha;
+
+                vec3 cornerCol = vec3(0.82, 0.94, 1.0);
+                premul = cornerCol * cornerAlpha + premul * (1.0 - cornerAlpha);
+                outA = cornerAlpha + outA * (1.0 - cornerAlpha);
+
+                float panelA = c.a * bodyMask;
+                premul = bodyRgb * panelA + premul * (1.0 - panelA);
+                outA = panelA + outA * (1.0 - panelA);
+
+                if (outA < 0.004) discard;
+                fragColor = vec4(premul / outA, outA);
             }
         """
 
@@ -1036,21 +1293,47 @@ class SpatialRenderer(
             out vec4 fragColor;
             void main() {
                 vec2 p = (vTexCoord - vec2(0.5)) * vec2(uAspect, 1.0);
-                float r = 0.042;
+                float r = 0.040;
                 vec2 halfBox = vec2(0.5 * uAspect, 0.5) - vec2(r);
                 vec2 q = abs(p) - halfBox;
                 float sdf = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-                float mask = 1.0 - smoothstep(-0.004, 0.004, sdf);
-                if (mask < 0.01) discard;
-                vec2 stUv = (uStMatrix * vec4(vTexCoord.x, 1.0 - vTexCoord.y, 0.0, 1.0)).xy;
+                float aa = max(fwidth(sdf), 0.0018);
+                float bodyMask = 1.0 - smoothstep(-aa, aa, sdf);
+
+                // Soft outer drop shadow feathered cleanly within the quad margin
+                vec2 sp = p - vec2(0.0, 0.007);
+                vec2 sq = abs(sp) - halfBox;
+                float shadowSdf = length(max(sq, 0.0)) + min(max(sq.x, sq.y), 0.0) - r;
+                float edgeFade = 1.0 - smoothstep(0.017, 0.035, sdf);
+                float shadowAlpha = exp(-max(shadowSdf, 0.0) * 95.0) * mix(0.36, 0.50, uHighlight) * edgeFade * (1.0 - bodyMask);
+
+                // Subtle bottom-left and bottom-right curved corner resize cues on focused windows
+                float cornerX = smoothstep(0.5 * uAspect - 0.105, 0.5 * uAspect - 0.070, abs(p.x));
+                float cornerY = smoothstep(0.5 - 0.105, 0.5 - 0.070, p.y);
+                float cornerArc = (1.0 - smoothstep(0.0018, 0.0052, abs(sdf - 0.011))) * cornerX * cornerY;
+                float cornerAlpha = cornerArc * mix(0.14, 0.86, uHighlight) * edgeFade;
+
+                vec2 contentUv = clamp(vTexCoord, 0.0, 1.0);
+                vec2 stUv = (uStMatrix * vec4(contentUv.x, 1.0 - contentUv.y, 0.0, 1.0)).xy;
                 vec4 c = texture(uPanelTex, stUv);
-                float rim = (1.0 - smoothstep(0.0, 0.009, abs(sdf))) * mask;
-                // Luminous resize brackets in bottom-left and bottom-right corners on focused windows
-                float bottomBand = step(0.86, vTexCoord.y);
-                float cornerMask = bottomBand * (step(0.87, vTexCoord.x) + step(vTexCoord.x, 0.13)) * rim;
-                vec3 rimTint = mix(vec3(1.0), vec3(0.75, 0.88, 1.0), uHighlight);
-                vec3 col = mix(c.rgb, rimTint, max(rim * mix(0.35, 0.85, uHighlight), cornerMask * (0.5 + 0.45 * uHighlight)));
-                fragColor = vec4(col, mask);
+                float innerRim = (1.0 - smoothstep(0.0, 0.0075, -sdf)) * bodyMask;
+                float topSheen = (1.0 - smoothstep(0.0, 0.08, vTexCoord.y)) * bodyMask * mix(0.025, 0.065, uHighlight);
+                vec3 rimTint = mix(vec3(0.86, 0.91, 0.98), vec3(0.76, 0.91, 1.0), uHighlight);
+                vec3 bodyRgb = mix(c.rgb, rimTint, innerRim * mix(0.24, 0.78, uHighlight)) + vec3(0.85, 0.93, 1.0) * topSheen;
+
+                vec3 premul = vec3(0.015, 0.02, 0.04) * shadowAlpha;
+                float outA = shadowAlpha;
+
+                vec3 cornerCol = vec3(0.82, 0.94, 1.0);
+                premul = cornerCol * cornerAlpha + premul * (1.0 - cornerAlpha);
+                outA = cornerAlpha + outA * (1.0 - cornerAlpha);
+
+                float panelA = bodyMask;
+                premul = bodyRgb * panelA + premul * (1.0 - panelA);
+                outA = panelA + outA * (1.0 - panelA);
+
+                if (outA < 0.004) discard;
+                fragColor = vec4(premul / outA, outA);
             }
         """
 
