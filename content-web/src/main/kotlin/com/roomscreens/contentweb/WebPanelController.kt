@@ -106,7 +106,9 @@ class WebPanelController(
         settings.allowFileAccess = false
         settings.allowContentAccess = false
         settings.userAgentString = WebPanelPolicy.honestUserAgent(settings.userAgentString, versionName)
-        // Software layer ensures Chromium paints pixels directly into off-screen OES Surface Canvas.
+        // Software layer + dark base canvas ensures Chromium paints crisp pixels into OES Surface without white flashes.
+        webView.setBackgroundColor(android.graphics.Color.rgb(20, 23, 32))
+        webView.overScrollMode = android.view.View.OVER_SCROLL_NEVER
         webView.setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
 
         CookieManager.getInstance().setAcceptCookie(true)

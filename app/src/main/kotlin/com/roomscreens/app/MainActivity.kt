@@ -111,7 +111,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var dockPhotosDot: View
     private lateinit var dockCubesDot: View
     private lateinit var controlsGuideOverlay: FrameLayout
-    private lateinit var controlsGuideDismissBtn: Button
+    private lateinit var controlsGuideDismissBtn: TextView
     private lateinit var monoscopicChip: TextView
     private lateinit var edgeMarkersText: TextView
     private lateinit var debugAngleText: TextView
@@ -571,18 +571,18 @@ class MainActivity : AppCompatActivity() {
         return """
             <!doctype html>
             <html dir="rtl" lang="ar">
-            <body style="margin:0;background:linear-gradient(150deg,#141720,#1E2331);color:#fff;font-family:sans-serif;padding:34px;box-sizing:border-box;height:100vh;display:flex;flex-direction:column;justify-content:space-between;">
-              <div style="display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.08);padding:16px 22px;border-radius:999px;border:1px solid rgba(255,255,255,0.22);">
-                <span style="font-size:26px;font-weight:700;">$heading</span>
-                <span style="width:16px;height:16px;border-radius:50%;background:$accentHex;display:inline-block;box-shadow:0 0 12px $accentHex;"></span>
+            <body style="margin:0;background:#141720;color:#fff;font-family:sans-serif;padding:22px;box-sizing:border-box;height:100vh;display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.08);padding:12px 18px;border-radius:999px;border:1px solid rgba(255,255,255,0.22);">
+                <span style="font-size:19px;font-weight:700;">$heading</span>
+                <span style="width:12px;height:12px;border-radius:50%;background:$accentHex;display:inline-block;"></span>
               </div>
-              <div style="background:rgba(255,255,255,0.07);padding:26px;border-radius:26px;border:1px solid rgba(255,255,255,0.16);">
-                <div style="font-size:30px;font-weight:700;margin-bottom:12px;">مساحة العمل المكانية</div>
-                <p style="font-size:22px;line-height:1.6;color:#d6dce6;margin:0;">$subtitle</p>
+              <div style="background:rgba(255,255,255,0.07);padding:18px;border-radius:20px;border:1px solid rgba(255,255,255,0.16);flex:1;display:flex;flex-direction:column;justify-content:center;">
+                <div style="font-size:21px;font-weight:700;margin-bottom:8px;">مساحة العمل المكانية</div>
+                <p style="font-size:16px;line-height:1.5;color:#d6dce6;margin:0;">$subtitle</p>
               </div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
-                <a href="https://duckduckgo.com" style="text-decoration:none;color:#fff;background:linear-gradient(135deg,rgba(66,165,245,0.32),rgba(21,101,192,0.42));padding:20px;border-radius:20px;font-size:22px;font-weight:700;text-align:center;border:1px solid rgba(255,255,255,0.2);">بحث الويب</a>
-                <a href="https://ar.wikipedia.org" style="text-decoration:none;color:#fff;background:linear-gradient(135deg,rgba(38,166,154,0.32),rgba(0,105,92,0.42));padding:20px;border-radius:20px;font-size:22px;font-weight:700;text-align:center;border:1px solid rgba(255,255,255,0.2);">الموسوعة</a>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                <a href="https://duckduckgo.com" style="text-decoration:none;color:#fff;background:#1976D2;padding:14px;border-radius:16px;font-size:17px;font-weight:700;text-align:center;border:1px solid rgba(255,255,255,0.2);">بحث الويب</a>
+                <a href="https://ar.wikipedia.org" style="text-decoration:none;color:#fff;background:#00796B;padding:14px;border-radius:16px;font-size:17px;font-weight:700;text-align:center;border:1px solid rgba(255,255,255,0.2);">الموسوعة</a>
               </div>
             </body>
             </html>
@@ -593,14 +593,14 @@ class MainActivity : AppCompatActivity() {
         return """
             <!doctype html>
             <html dir="rtl" lang="ar">
-            <body style="margin:0;background:linear-gradient(150deg,#151720,#1D202B);color:#fff;font-family:sans-serif;padding:30px;box-sizing:border-box;height:100vh;display:flex;flex-direction:column;gap:16px;">
-              <div style="display:flex;align-items:center;justify-content:space-between;font-size:26px;font-weight:700;padding:6px 10px;">
+            <body style="margin:0;background:#141720;color:#fff;font-family:sans-serif;padding:22px;box-sizing:border-box;height:100vh;display:flex;flex-direction:column;gap:12px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;font-size:20px;font-weight:700;padding:4px 6px;">
                 <span>مقاطع الفيديو</span>
-                <span style="font-size:18px;color:#FF8A80;">مباشر</span>
+                <span style="font-size:14px;color:#FF8A80;">مباشر</span>
               </div>
-              <a href="https://m.youtube.com" style="text-decoration:none;color:#fff;height:290px;border-radius:24px;background:linear-gradient(135deg,#FF4B4B,#B71C1C);display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:700;border:1px solid rgba(255,255,255,0.28);">فتح منصة الفيديو الآن</a>
-              <a href="https://www.crazygames.com" style="text-decoration:none;color:#fff;height:190px;border-radius:22px;background:linear-gradient(135deg,#5E35B1,#283593);display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;border:1px solid rgba(255,255,255,0.2);">بوابة الألعاب السريعة</a>
-              <div style="flex:1;border-radius:20px;background:rgba(255,255,255,0.08);padding:18px;font-size:20px;color:#cfd6e2;border:1px solid rgba(255,255,255,0.12);">اسحب الشريط الأبيض لتحريك النافذة أو الزاوية للتكبير</div>
+              <a href="https://m.youtube.com" style="text-decoration:none;color:#fff;flex:1.2;border-radius:20px;background:#C62828;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;border:1px solid rgba(255,255,255,0.26);">فتح منصة الفيديو الآن</a>
+              <a href="https://www.crazygames.com" style="text-decoration:none;color:#fff;flex:1;border-radius:18px;background:#3949AB;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:700;border:1px solid rgba(255,255,255,0.2);">بوابة الألعاب السريعة</a>
+              <div style="border-radius:16px;background:rgba(255,255,255,0.08);padding:14px;font-size:15px;color:#cfd6e2;border:1px solid rgba(255,255,255,0.12);">اسحب الشريط الأبيض لتحريك النافذة أو الزاوية للتكبير</div>
             </body>
             </html>
         """.trimIndent()
@@ -834,11 +834,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun openControlsGuide() {
         closeLauncher(restoreFocusedPanel = false)
+        bottomQuestDockContainer.visibility = View.GONE
         animateGlassShow(controlsGuideOverlay)
     }
 
     private fun closeControlsGuide() {
         animateGlassHide(controlsGuideOverlay)
+        if (launcherOverlay.visibility != View.VISIBLE && focusedPanelContainer.visibility != View.VISIBLE) {
+            bottomQuestDockContainer.visibility = View.VISIBLE
+        }
     }
 
     private fun openLauncher(showEnvironments: Boolean) {
@@ -847,7 +851,7 @@ class MainActivity : AppCompatActivity() {
         glView.spatialRenderer.suppressPanelsForFocusedOverlay = false
         focusedPanelContainer.animate().cancel()
         focusedPanelContainer.visibility = View.GONE
-        bottomQuestDockContainer.visibility = View.VISIBLE
+        bottomQuestDockContainer.visibility = View.GONE
         onScreenKeyboard.visibility = View.GONE
         edgeMarkersText.visibility = View.GONE
         launcherOverlay.showEnvironmentsInline(showEnvironments)
@@ -861,7 +865,10 @@ class MainActivity : AppCompatActivity() {
         val restore = restoreFocusedPanel && activeOverlayPanelId != null
         glView.spatialRenderer.suppressPanelsForFocusedOverlay = restore
         if (restore) {
+            bottomQuestDockContainer.visibility = View.GONE
             animateGlassShow(focusedPanelContainer)
+        } else {
+            bottomQuestDockContainer.visibility = View.VISIBLE
         }
     }
 
