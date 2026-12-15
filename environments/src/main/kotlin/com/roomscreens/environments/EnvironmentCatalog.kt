@@ -34,10 +34,27 @@ enum class EnvironmentScene(
     DAY_FOREST("day_forest", "غابة نهارية", "Day Forest", EnvironmentSet.EXTENDED_FOUR),
     ;
 
+    /** Bundled 360-degree equirectangular panorama filename under `assets/environments/`, or null for camera passthrough. */
+    val assetFileName: String?
+        get() = if (usesCamera) null else "$id.jpg"
+
+    /** Bundled 16:9 preview thumbnail filename under `assets/environments/`, or null for camera passthrough. */
+    val thumbnailFileName: String?
+        get() = if (usesCamera) null else "thumb_$id.jpg"
+
+    /** Relative Android asset path for the 360-degree equirectangular panorama, or null for camera passthrough. */
+    val panoramaAssetPath: String?
+        get() = assetFileName?.let { "${EnvironmentAssetLoader.ASSETS_DIRECTORY}/$it" }
+
+    /** Relative Android asset path for the preview thumbnail, or null for camera passthrough. */
+    val thumbnailAssetPath: String?
+        get() = thumbnailFileName?.let { "${EnvironmentAssetLoader.ASSETS_DIRECTORY}/$it" }
+
     companion object {
         fun byId(id: String): EnvironmentScene = entries.firstOrNull { it.id == id } ?: YOUR_ROOM
         fun defaultSet(): List<EnvironmentScene> = entries.filter { it.set == EnvironmentSet.DEFAULT_SIX }
         fun extendedSet(): List<EnvironmentScene> = entries.filter { it.set == EnvironmentSet.EXTENDED_FOUR }
+        fun virtualScenes(): List<EnvironmentScene> = entries.filter { !it.usesCamera }
     }
 }
 
