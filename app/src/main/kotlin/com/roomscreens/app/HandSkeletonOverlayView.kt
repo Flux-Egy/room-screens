@@ -45,6 +45,15 @@ class HandSkeletonOverlayView @JvmOverloads constructor(
         color = Color.WHITE
         style = Paint.Style.FILL
     }
+    private val pointerRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(235, 255, 255, 255)
+        style = Paint.Style.STROKE
+        strokeWidth = context.dpF(2)
+    }
+    private val pointerHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(70, 255, 255, 255)
+        style = Paint.Style.FILL
+    }
     private val palmBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(196, 34, 34, 38)
     }
@@ -93,11 +102,19 @@ class HandSkeletonOverlayView @JvmOverloads constructor(
         }
 
         if (output.handVisible) {
-            pointerPaint.color = if (output.isPinching) Color.rgb(255, 105, 180) else Color.argb(235, 255, 255, 255)
+            val px = output.pointerX * w
+            val py = output.pointerY * h
+            val ringRadius = if (output.isPinching) context.dpF(10) else context.dpF(15)
+            val pinchColor = if (output.isPinching) Color.rgb(255, 105, 180) else Color.WHITE
+            pointerHaloPaint.color = if (output.isPinching) Color.argb(110, 255, 105, 180) else Color.argb(65, 255, 255, 255)
+            pointerRingPaint.color = pinchColor
+            pointerPaint.color = pinchColor
+            canvas.drawCircle(px, py, ringRadius, pointerHaloPaint)
+            canvas.drawCircle(px, py, ringRadius, pointerRingPaint)
             canvas.drawCircle(
-                output.pointerX * w,
-                output.pointerY * h,
-                if (output.isPinching) context.dpF(7) else context.dpF(5),
+                px,
+                py,
+                if (output.isPinching) context.dpF(5) else context.dpF(3),
                 pointerPaint,
             )
         }

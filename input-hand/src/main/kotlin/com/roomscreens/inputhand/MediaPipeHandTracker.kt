@@ -12,6 +12,7 @@ import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
 import com.roomscreens.spatial.LandmarkPoint
+import com.roomscreens.spatial.LandmarkSmoother
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -19,7 +20,7 @@ data class HandTrackerSettings(
     val minDetectionConfidence: Float = 0.5f,
     val minPresenceConfidence: Float = 0.5f,
     val minTrackingConfidence: Float = 0.5f,
-    val preferGpuDelegate: Boolean = false,
+    val preferGpuDelegate: Boolean = true,
     val modelAssetPath: String = "hand_landmarker.task",
 )
 
@@ -30,11 +31,8 @@ sealed class HandTrackerStatus {
 }
 
 /**
- * MediaPipe Tasks Vision HandLandmarker wrapper (section 7.2, R-09 to R-16).
- * - Runs in LIVE_STREAM mode on the camera analysis thread (decoupled from GL rendering).
- * - Throttles frame dispatch to [targetHz] (30 / 15 / 10 Hz driven by ThermalGovernor).
- * - Falls back GPU -> CPU automatically, and disables cleanly with a reason if model loading fails.
- * - Switching off stops inference immediately and releases the detector (R-16).
+ * MediaPipe Tasks Vision HandLandmarker wrapper with GPU-first fallback,
+ * One-Euro landmark smoothing, and ThermalGovernor-controlled frame pacing.
  */
 class MediaPipeHandTracker(
     private val context: Context,
@@ -44,6 +42,9 @@ class MediaPipeHandTracker(
     private var handLandmarker: HandLandmarker? = null
     private val enabled = AtomicBoolean(false)
     private val targetHz = AtomicInteger(30)
+    private val smoother = LandmarkSmoother()
+    private val rotateMatrix = Matrix()
+    private var lastRotationDeg: Int = Int.MIN_VALUE
     private var lastSubmittedMs = 0L
     private var lastDispatchStartMs = 0L
 
@@ -108,6 +109,7 @@ class MediaPipeHandTracker(
                     .build()
                 handLandmarker = HandLandmarker.createFromOptions(context, options)
                 activeDelegateName = delegate.name
+                smoother.reset()
                 enabled.set(true)
                 onStatusChanged(HandTrackerStatus.Active(delegate.name))
                 return true
@@ -151,6 +153,7 @@ class MediaPipeHandTracker(
 
     fun stop() {
         enabled.set(false)
+        smoother.reset()
         val lm = handLandmarker
         handLandmarker = null
         if (lm != null) {
@@ -170,13 +173,19 @@ class MediaPipeHandTracker(
         }
 
         val firstHand = result.landmarks().firstOrNull()
-        val points = firstHand?.map { lm -> LandmarkPoint(lm.x(), lm.y(), lm.z()) }
-        onLandmarks(points, result.timestampMs())
+        val rawPoints = firstHand?.map { lm -> LandmarkPoint(lm.x(), lm.y(), lm.z()) }
+        val ts = result.timestampMs().takeIf { it > 0L } ?: nowMs
+        val smoothed = smoother.filter(rawPoints, ts)
+        onLandmarks(smoothed, ts)
     }
 
     private fun rotateBitmapIfNeeded(src: Bitmap, rotationDeg: Int): Bitmap {
         if (rotationDeg == 0) return src
-        val matrix = Matrix().apply { postRotate(rotationDeg.toFloat()) }
-        return Bitmap.createBitmap(src, 0, 0, src.width, src.height, matrix, false)
+        if (lastRotationDeg != rotationDeg) {
+            rotateMatrix.reset()
+            rotateMatrix.postRotate(rotationDeg.toFloat())
+            lastRotationDeg = rotationDeg
+        }
+        return Bitmap.createBitmap(src, 0, 0, src.width, src.height, rotateMatrix, false)
     }
 }

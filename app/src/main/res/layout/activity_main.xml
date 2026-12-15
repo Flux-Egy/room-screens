@@ -7,6 +7,12 @@
     android:background="#000000"
     android:layoutDirection="rtl">
 
+    <!-- Offscreen live View host for simultaneous 3D Web/Game windows (obscured by camera layer) -->
+    <FrameLayout
+        android:id="@+id/liveContentHost"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
     <!-- Direct rear-camera hardware surface underneath translucent GL surface for lowest passthrough latency -->
     <SurfaceView
         android:id="@+id/cameraDirectSurfaceView"

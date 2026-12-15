@@ -12,6 +12,7 @@ import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
 import android.opengl.Matrix
+import android.view.Surface
 import com.roomscreens.spatial.HeadPose
 import com.roomscreens.spatial.PanelRecord
 import com.roomscreens.spatial.RayPanelIntersection
@@ -22,11 +23,14 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.sin
 
 class SpatialRenderer(
@@ -44,6 +48,7 @@ class SpatialRenderer(
     @Volatile var curvatureStrength: Float = 1.0f
     @Volatile var activePanels: List<PanelRecord> = emptyList()
     @Volatile var highlightedPanelId: String? = null
+    @Volatile var tintedHandlePanelId: String? = null
     @Volatile var showCentreCursor: Boolean = true
     @Volatile var dwellProgress: Float = 0f
     @Volatile var dwellConfirmPulse: Float = 0f
@@ -68,6 +73,8 @@ class SpatialRenderer(
     private var gradientProgram = 0
     private var panoramaProgram = 0
     private var panelProgram = 0
+    private var oesPanelProgram = 0
+    private var chromeProgram = 0
     private var cursorProgram = 0
 
     private var cameraTextureId = 0
@@ -79,6 +86,36 @@ class SpatialRenderer(
 
     private val panelTextures = ConcurrentHashMap<String, Int>()
     private val pendingBitmaps = ConcurrentHashMap<String, Bitmap>()
+    private val chromeTextureCache = HashMap<Int, Int>()
+
+    private data class SurfaceRequest(
+        val panelId: String,
+        val widthPx: Int,
+        val heightPx: Int,
+        val onReady: (Surface) -> Unit,
+    )
+
+    private class PanelOesSlot(
+        val texId: Int,
+        val surfaceTexture: SurfaceTexture,
+        val surface: Surface,
+        val pendingFrames: AtomicInteger = AtomicInteger(0),
+        val stMatrix: FloatArray = FloatArray(16).also { Matrix.setIdentityM(it, 0) },
+        @Volatile var hasFrame: Boolean = false,
+    )
+
+    private data class AnimatedPose(
+        var azimuthDeg: Float,
+        var elevationDeg: Float,
+        var distanceMeters: Float,
+        var widthDeg: Float,
+        var aspectRatio: Float,
+    )
+
+    private val liveSlots = ConcurrentHashMap<String, PanelOesSlot>()
+    private val pendingSurfaceRequests = ConcurrentLinkedQueue<SurfaceRequest>()
+    private val pendingSurfaceReleases = ConcurrentLinkedQueue<String>()
+    private val animatedPoses = HashMap<String, AnimatedPose>()
 
     private val projectionMatrix = FloatArray(16)
     private val viewMatrix = FloatArray(16)
@@ -87,6 +124,7 @@ class SpatialRenderer(
     private val vpMatrix = FloatArray(16)
 
     private var lastRenderNs = 0L
+    private var lastSpringDtSec = 0.016f
 
     private val fullScreenQuad: FloatBuffer = createFloatBuffer(
         floatArrayOf(
@@ -117,6 +155,14 @@ class SpatialRenderer(
         }
     }
 
+    fun requestLiveSurface(panelId: String, widthPx: Int, heightPx: Int, onReady: (Surface) -> Unit) {
+        pendingSurfaceRequests.add(SurfaceRequest(panelId, widthPx.coerceAtLeast(128), heightPx.coerceAtLeast(128), onReady))
+    }
+
+    fun releaseLiveSurface(panelId: String) {
+        pendingSurfaceReleases.add(panelId)
+    }
+
     fun updatePanelBitmap(panelId: String, bitmap: Bitmap) {
         pendingBitmaps[panelId] = bitmap
     }
@@ -128,26 +174,37 @@ class SpatialRenderer(
     fun removePanelTexture(panelId: String) {
         pendingBitmaps.remove(panelId)
         panelTextures.remove(panelId)
+        releaseLiveSurface(panelId)
+        animatedPoses.remove(panelId)
     }
 
     fun hitTestScreenTap(xPx: Float, yPx: Float): RayPanelIntersection.Hit? {
-        if (suppressPanelsForLauncher || suppressPanelsForFocusedOverlay || viewportWidth <= 0 || viewportHeight <= 0) return null
-        val ndcX = (2f * xPx / viewportWidth) - 1f
-        val ndcY = 1f - (2f * yPx / viewportHeight)
+        if (viewportWidth <= 0 || viewportHeight <= 0) return null
+        val chrome = hitTestNormalizedWithChrome(xPx / viewportWidth, yPx / viewportHeight) ?: return null
+        return RayPanelIntersection.Hit(chrome.panelId, chrome.distance, chrome.u, chrome.v)
+    }
+
+    fun hitTestNormalizedWithChrome(normX: Float, normY: Float): RayPanelIntersection.PanelChromeHit? {
+        if (suppressPanelsForLauncher || suppressPanelsForFocusedOverlay || viewportWidth <= 0 || viewportHeight <= 0) {
+            return null
+        }
+        val ndcX = (2f * normX.coerceIn(0f, 1f)) - 1f
+        val ndcY = 1f - (2f * normY.coerceIn(0f, 1f))
         val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
+        val fov = if (stereoEnabled) viewerProfile.verticalFovDeg else verticalFovDeg
         val pose = effectiveHeadPose()
         val ray = RayPanelIntersection.screenNdcToRay(
             ndcX = ndcX,
             ndcY = ndcY,
             aspect = aspect,
-            verticalFovDeg = verticalFovDeg,
+            verticalFovDeg = fov,
             yawDeg = pose.yawDeg,
             pitchDeg = pose.pitchDeg,
         )
-        var best: RayPanelIntersection.Hit? = null
+        var best: RayPanelIntersection.PanelChromeHit? = null
         var bestZ = Int.MIN_VALUE
         for (panel in activePanels) {
-            val hit = RayPanelIntersection.intersect(ray, panel)
+            val hit = RayPanelIntersection.intersectWithChrome(ray, panel)
             if (hit != null && (best == null || panel.zOrder > bestZ || (panel.zOrder == bestZ && hit.distance < best.distance))) {
                 best = hit
                 bestZ = panel.zOrder
@@ -176,7 +233,17 @@ class SpatialRenderer(
         gradientProgram = buildProgram(BG_VERTEX_SHADER, GRADIENT_FRAGMENT_SHADER)
         panoramaProgram = buildProgram(BG_VERTEX_SHADER, PANORAMA_FRAGMENT_SHADER)
         panelProgram = buildProgram(PANEL_VERTEX_SHADER, PANEL_FRAGMENT_SHADER)
+        oesPanelProgram = buildProgram(PANEL_VERTEX_SHADER, OES_PANEL_FRAGMENT_SHADER)
+        chromeProgram = buildProgram(PANEL_VERTEX_SHADER, CHROME_FRAGMENT_SHADER)
         cursorProgram = buildProgram(BG_VERTEX_SHADER, CURSOR_FRAGMENT_SHADER)
+
+        chromeTextureCache.clear()
+        panelTextures.clear()
+        liveSlots.values.forEach { slot ->
+            runCatching { slot.surface.release() }
+            runCatching { slot.surfaceTexture.release() }
+        }
+        liveSlots.clear()
 
         cameraTextureId = createExternalTexture()
         panoramaTextureId = create2DTexture()
@@ -195,11 +262,12 @@ class SpatialRenderer(
     override fun onDrawFrame(gl: GL10?) {
         val now = System.nanoTime()
         if (lastRenderNs != 0L) {
-            lastFrameTimeMs = (now - lastRenderNs) / 1_000_000f
+            val dtMs = (now - lastRenderNs) / 1_000_000f
+            lastFrameTimeMs = dtMs
+            lastSpringDtSec = (dtMs / 1000f).coerceIn(0.001f, 0.05f)
         }
         lastRenderNs = now
 
-        // Drain all pending frames so stale camera frames are dropped instead of queueing
         var pending = pendingCameraFrames.getAndSet(0)
         if (pending > 0) {
             cameraSurfaceTexture?.let { st ->
@@ -208,6 +276,19 @@ class SpatialRenderer(
                     pending--
                 }
                 st.getTransformMatrix(stMatrix)
+            }
+        }
+
+        processLiveSurfaceQueues()
+        for (slot in liveSlots.values) {
+            var count = slot.pendingFrames.getAndSet(0)
+            if (count > 0) {
+                while (count > 0) {
+                    slot.surfaceTexture.updateTexImage()
+                    count--
+                }
+                slot.surfaceTexture.getTransformMatrix(slot.stMatrix)
+                slot.hasFrame = true
             }
         }
 
@@ -237,6 +318,31 @@ class SpatialRenderer(
             renderEye(halfW, 0, viewportWidth - halfW, viewportHeight, eyeOffsetX = halfIpd, cameraShiftU = camShift + 0.015f, roundedMask = true, useDirectUnderlay = false)
         } else {
             renderEye(0, 0, viewportWidth, viewportHeight, eyeOffsetX = 0f, cameraShiftU = 0f, roundedMask = false, useDirectUnderlay = useDirectUnderlay)
+        }
+    }
+
+    private fun processLiveSurfaceQueues() {
+        while (true) {
+            val relId = pendingSurfaceReleases.poll() ?: break
+            val removed = liveSlots.remove(relId) ?: continue
+            runCatching { removed.surface.release() }
+            runCatching { removed.surfaceTexture.release() }
+            GLES30.glDeleteTextures(1, intArrayOf(removed.texId), 0)
+        }
+        while (true) {
+            val req = pendingSurfaceRequests.poll() ?: break
+            liveSlots.remove(req.panelId)?.let { old ->
+                runCatching { old.surface.release() }
+                runCatching { old.surfaceTexture.release() }
+                GLES30.glDeleteTextures(1, intArrayOf(old.texId), 0)
+            }
+            val texId = createExternalTexture()
+            val st = SurfaceTexture(texId)
+            st.setDefaultBufferSize(req.widthPx, req.heightPx)
+            val slot = PanelOesSlot(texId, st, Surface(st))
+            st.setOnFrameAvailableListener { slot.pendingFrames.incrementAndGet() }
+            liveSlots[req.panelId] = slot
+            req.onReady(slot.surface)
         }
     }
 
@@ -292,6 +398,183 @@ class SpatialRenderer(
             GLES30.glDisable(GLES30.GL_DEPTH_TEST)
             drawCentreCursor(aspect)
         }
+    }
+
+    private fun smoothedPanel(panel: PanelRecord): PanelRecord {
+        val alpha = (1f - exp(-lastSpringDtSec * 14f)).coerceIn(0.08f, 1f)
+        val cur = animatedPoses[panel.id]
+        if (cur == null) {
+            val init = AnimatedPose(
+                panel.pose.azimuthDeg,
+                panel.pose.elevationDeg,
+                panel.pose.distanceMeters,
+                panel.widthDeg,
+                panel.aspectRatio,
+            )
+            animatedPoses[panel.id] = init
+            return panel
+        }
+        val dAz = SpatialConstants.normalizeAngleDeg(panel.pose.azimuthDeg - cur.azimuthDeg)
+        cur.azimuthDeg = SpatialConstants.normalizeAngleDeg(cur.azimuthDeg + dAz * alpha)
+        cur.elevationDeg += (panel.pose.elevationDeg - cur.elevationDeg) * alpha
+        cur.distanceMeters += (panel.pose.distanceMeters - cur.distanceMeters) * alpha
+        cur.widthDeg += (panel.widthDeg - cur.widthDeg) * alpha
+        cur.aspectRatio += (panel.aspectRatio - cur.aspectRatio) * alpha
+        return panel.copy(
+            pose = panel.pose.copy(
+                azimuthDeg = cur.azimuthDeg,
+                elevationDeg = cur.elevationDeg,
+                distanceMeters = cur.distanceMeters,
+            ),
+            widthDeg = cur.widthDeg,
+            aspectRatio = cur.aspectRatio,
+        )
+    }
+
+    private fun drawPanel(rawPanel: PanelRecord) {
+        val panel = smoothedPanel(rawPanel)
+        val live = liveSlots[panel.id]?.takeIf { it.hasFrame }
+        val fallbackTex = panelTextures[panel.id]
+        if (live == null && fallbackTex == null) return
+
+        val bend = curvatureStrength.coerceIn(0f, 1f)
+        val contentMesh = buildStripMesh(panel, bend, vTop = 0f, vBot = 1f, heightScale = 1f, yOffset = 0f)
+
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+
+        val isHi = if (panel.id == highlightedPanelId) 1.0f else 0.0f
+        if (live != null) {
+            GLES30.glUseProgram(oesPanelProgram)
+            val posLoc = GLES30.glGetAttribLocation(oesPanelProgram, "aPosition")
+            val uvLoc = GLES30.glGetAttribLocation(oesPanelProgram, "aTexCoord")
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(oesPanelProgram, "uMvpMatrix"), 1, false, mvpMatrix, 0)
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(oesPanelProgram, "uStMatrix"), 1, false, live.stMatrix, 0)
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(oesPanelProgram, "uAspect"), panel.aspectRatio)
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(oesPanelProgram, "uHighlight"), isHi)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, live.texId)
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(oesPanelProgram, "uPanelTex"), 0)
+            drawTexturedStrip(posLoc, uvLoc, contentMesh)
+        } else if (fallbackTex != null) {
+            GLES30.glUseProgram(panelProgram)
+            val posLoc = GLES30.glGetAttribLocation(panelProgram, "aPosition")
+            val uvLoc = GLES30.glGetAttribLocation(panelProgram, "aTexCoord")
+            GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(panelProgram, "uMvpMatrix"), 1, false, mvpMatrix, 0)
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(panelProgram, "uAspect"), panel.aspectRatio)
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(panelProgram, "uHighlight"), isHi)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fallbackTex)
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(panelProgram, "uPanelTex"), 0)
+            drawTexturedStrip(posLoc, uvLoc, contentMesh)
+        }
+
+        // Attached 3D bottom control pill & handle bar strip below every window (v in 1.0..1.24)
+        val chromeTexId = getOrCreateChromeTexture(
+            isPlaying = panel.isPlaying,
+            handleTinted = panel.id == tintedHandlePanelId,
+            highlighted = panel.id == highlightedPanelId,
+        )
+        val chromeMesh = buildChromeStripMesh(panel, bend)
+        GLES30.glUseProgram(chromeProgram)
+        val cPosLoc = GLES30.glGetAttribLocation(chromeProgram, "aPosition")
+        val cUvLoc = GLES30.glGetAttribLocation(chromeProgram, "aTexCoord")
+        GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(chromeProgram, "uMvpMatrix"), 1, false, mvpMatrix, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, chromeTexId)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(chromeProgram, "uChromeTex"), 0)
+        drawTexturedStrip(cPosLoc, cUvLoc, chromeMesh)
+    }
+
+    private fun drawTexturedStrip(posLoc: Int, uvLoc: Int, mesh: FloatArray) {
+        val buf = createFloatBuffer(mesh)
+        buf.position(0)
+        GLES30.glEnableVertexAttribArray(posLoc)
+        GLES30.glVertexAttribPointer(posLoc, 3, GLES30.GL_FLOAT, false, 20, buf)
+        buf.position(3)
+        GLES30.glEnableVertexAttribArray(uvLoc)
+        GLES30.glVertexAttribPointer(uvLoc, 2, GLES30.GL_FLOAT, false, 20, buf)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, mesh.size / 5)
+        GLES30.glDisableVertexAttribArray(posLoc)
+        GLES30.glDisableVertexAttribArray(uvLoc)
+    }
+
+    private fun buildStripMesh(
+        panel: PanelRecord,
+        bendAmount: Float,
+        vTop: Float,
+        vBot: Float,
+        heightScale: Float,
+        yOffset: Float,
+    ): FloatArray {
+        val segments = panel.curveSegments
+        val data = FloatArray((segments + 1) * 2 * 5)
+        val r = panel.pose.distanceMeters
+        val centerAz = Math.toRadians(panel.pose.azimuthDeg.toDouble())
+        val centerEl = Math.toRadians(panel.pose.elevationDeg.toDouble())
+        val halfW = panel.widthMeters / 2f
+        val halfH = (panel.heightMeters / 2f) * heightScale
+        val widthRad = Math.toRadians(panel.widthDeg.toDouble())
+
+        val cx = (r * cos(centerEl) * sin(centerAz)).toFloat()
+        val cy = (r * sin(centerEl)).toFloat() + yOffset
+        val cz = (-r * cos(centerEl) * cos(centerAz)).toFloat()
+        val rightX = cos(centerAz).toFloat()
+        val rightZ = sin(centerAz).toFloat()
+
+        var idx = 0
+        for (i in 0..segments) {
+            val u = i.toFloat() / segments.toFloat()
+            val xLocal = (u - 0.5f) * 2f * halfW
+            val flatX = cx + xLocal * rightX
+            val flatZ = cz + xLocal * rightZ
+
+            val px: Float
+            val pz: Float
+            if (panel.isCurved && bendAmount > 0.01f) {
+                val az = centerAz + (u - 0.5f) * widthRad
+                val curvedX = (r * cos(centerEl) * sin(az)).toFloat()
+                val curvedZ = (-r * cos(centerEl) * cos(az)).toFloat()
+                px = flatX + (curvedX - flatX) * bendAmount
+                pz = flatZ + (curvedZ - flatZ) * bendAmount
+            } else {
+                px = flatX
+                pz = flatZ
+            }
+
+            data[idx++] = px
+            data[idx++] = cy + halfH
+            data[idx++] = pz
+            data[idx++] = u
+            data[idx++] = vTop
+
+            data[idx++] = px
+            data[idx++] = cy - halfH
+            data[idx++] = pz
+            data[idx++] = u
+            data[idx++] = vBot
+        }
+        return data
+    }
+
+    private fun buildChromeStripMesh(panel: PanelRecord, bendAmount: Float): FloatArray {
+        val h = panel.heightMeters
+        val chromeH = h * 0.24f
+        val topY = -(h / 2f) - 0.015f
+        val centerY = topY - chromeH / 2f
+        val fakePanel = panel.copy(aspectRatio = panel.widthMeters / chromeH.coerceAtLeast(0.05f))
+        return buildStripMesh(fakePanel, bendAmount, vTop = 0f, vBot = 1f, heightScale = 1f, yOffset = centerY)
+    }
+
+    private fun getOrCreateChromeTexture(isPlaying: Boolean, handleTinted: Boolean, highlighted: Boolean): Int {
+        val key = (if (isPlaying) 1 else 0) or (if (handleTinted) 2 else 0) or (if (highlighted) 4 else 0)
+        chromeTextureCache[key]?.let { return it }
+        val bmp = renderChromeStripBitmap(isPlaying, handleTinted, highlighted)
+        val texId = create2DTexture()
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
+        chromeTextureCache[key] = texId
+        return texId
     }
 
     private fun drawCentreCursor(aspect: Float) {
@@ -391,92 +674,6 @@ class SpatialRenderer(
         GLES30.glDisableVertexAttribArray(uvLoc)
     }
 
-    private fun drawPanel(panel: PanelRecord) {
-        val texId = panelTextures[panel.id] ?: return
-        val mesh = buildPanelMesh(panel, curvatureStrength.coerceIn(0f, 1f))
-
-        Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
-
-        GLES30.glUseProgram(panelProgram)
-        val posLoc = GLES30.glGetAttribLocation(panelProgram, "aPosition")
-        val uvLoc = GLES30.glGetAttribLocation(panelProgram, "aTexCoord")
-        val mvpLoc = GLES30.glGetUniformLocation(panelProgram, "uMvpMatrix")
-        val texLoc = GLES30.glGetUniformLocation(panelProgram, "uPanelTex")
-        val hiLoc = GLES30.glGetUniformLocation(panelProgram, "uHighlight")
-
-        GLES30.glUniformMatrix4fv(mvpLoc, 1, false, mvpMatrix, 0)
-        GLES30.glUniform1f(hiLoc, if (panel.id == highlightedPanelId) 1.0f else 0.0f)
-
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
-        GLES30.glUniform1i(texLoc, 0)
-
-        val buf = createFloatBuffer(mesh)
-        buf.position(0)
-        GLES30.glEnableVertexAttribArray(posLoc)
-        GLES30.glVertexAttribPointer(posLoc, 3, GLES30.GL_FLOAT, false, 20, buf)
-        buf.position(3)
-        GLES30.glEnableVertexAttribArray(uvLoc)
-        GLES30.glVertexAttribPointer(uvLoc, 2, GLES30.GL_FLOAT, false, 20, buf)
-
-        val vertexCount = mesh.size / 5
-        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, vertexCount)
-        GLES30.glDisableVertexAttribArray(posLoc)
-        GLES30.glDisableVertexAttribArray(uvLoc)
-    }
-
-    private fun buildPanelMesh(panel: PanelRecord, bendAmount: Float): FloatArray {
-        val segments = panel.curveSegments
-        val data = FloatArray((segments + 1) * 2 * 5)
-        val r = panel.pose.distanceMeters
-        val centerAz = Math.toRadians(panel.pose.azimuthDeg.toDouble())
-        val centerEl = Math.toRadians(panel.pose.elevationDeg.toDouble())
-        val halfW = panel.widthMeters / 2f
-        val halfH = panel.heightMeters / 2f
-        val widthRad = Math.toRadians(panel.widthDeg.toDouble())
-
-        val cx = (r * cos(centerEl) * sin(centerAz)).toFloat()
-        val cy = (r * sin(centerEl)).toFloat()
-        val cz = (-r * cos(centerEl) * cos(centerAz)).toFloat()
-        val rightX = cos(centerAz).toFloat()
-        val rightZ = sin(centerAz).toFloat()
-
-        var idx = 0
-        for (i in 0..segments) {
-            val u = i.toFloat() / segments.toFloat()
-            val xLocal = (u - 0.5f) * 2f * halfW
-            val flatX = cx + xLocal * rightX
-            val flatZ = cz + xLocal * rightZ
-
-            val px: Float
-            val pz: Float
-            if (panel.isCurved && bendAmount > 0.01f) {
-                val az = centerAz + (u - 0.5f) * widthRad
-                val curvedX = (r * cos(centerEl) * sin(az)).toFloat()
-                val curvedZ = (-r * cos(centerEl) * cos(az)).toFloat()
-                px = flatX + (curvedX - flatX) * bendAmount
-                pz = flatZ + (curvedZ - flatZ) * bendAmount
-            } else {
-                px = flatX
-                pz = flatZ
-            }
-
-            data[idx++] = px
-            data[idx++] = cy + halfH
-            data[idx++] = pz
-            data[idx++] = u
-            data[idx++] = 0f
-
-            data[idx++] = px
-            data[idx++] = cy - halfH
-            data[idx++] = pz
-            data[idx++] = u
-            data[idx++] = 1f
-        }
-        return data
-    }
-
     private fun uploadPendingPanelBitmaps() {
         val entries = pendingBitmaps.entries.toList()
         for ((panelId, bmp) in entries) {
@@ -538,91 +735,27 @@ class SpatialRenderer(
             }
 
     companion object {
-        fun renderTestCardBitmap(
-            title: String,
-            subtitle: String,
-            tapCount: Int,
-            isHighlighted: Boolean,
-            handleTinted: Boolean = false,
-            sharedScreenBadge: Boolean = false,
-            enlargeHint: Boolean = false,
-            isPlaying: Boolean = false,
-            showDebugCounters: Boolean = false,
+        fun renderChromeStripBitmap(
+            isPlaying: Boolean,
+            handleTinted: Boolean,
+            highlighted: Boolean,
         ): Bitmap {
-            val w = 1024
-            val h = 640
-            val cardBottom = h - 104f
+            val w = 640
+            val h = 128
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
 
-            // Reference frosted neutral-gray card
-            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (isHighlighted) Color.argb(232, 42, 42, 48) else Color.argb(218, 32, 32, 36)
+            val pillRect = RectF(w * 0.14f, 10f, w * 0.86f, 82f)
+            val pillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (highlighted) Color.argb(215, 42, 42, 48) else Color.argb(195, 30, 30, 34)
             }
-            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = if (isHighlighted) 4f else 2.5f
-                color = if (isHighlighted) Color.argb(215, 255, 255, 255) else Color.argb(115, 255, 255, 255)
-            }
-            val rect = RectF(12f, 12f, w - 12f, cardBottom)
-            canvas.drawRoundRect(rect, 32f, 32f, bgPaint)
-            canvas.drawRoundRect(rect, 32f, 32f, borderPaint)
-
-            if (sharedScreenBadge) {
-                val badgeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(198, 40, 40) }
-                val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.WHITE
-                    textSize = 26f
-                    isFakeBoldText = true
-                    textAlign = Paint.Align.CENTER
-                }
-                val badgeRect = RectF(32f, 32f, 240f, 82f)
-                canvas.drawRoundRect(badgeRect, 16f, 16f, badgeBg)
-                canvas.drawText("شاشة مشتركة", badgeRect.centerX(), badgeRect.centerY() + 9f, badgeText)
-            }
-
-            // Right-aligned Arabic RTL typography (>=16sp/14sp equivalent at 2.0 m angular width)
-            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                textSize = 46f
-                isFakeBoldText = true
-                textAlign = Paint.Align.RIGHT
-            }
-            val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(235, 238, 240, 244)
-                textSize = 34f
-                textAlign = Paint.Align.RIGHT
-            }
-            val textRightX = w - 52f
-            canvas.drawText(title, textRightX, 136f, titlePaint)
-            if (enlargeHint) {
-                val warnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.rgb(255, 213, 79)
-                    textSize = 36f
-                    isFakeBoldText = true
-                    textAlign = Paint.Align.RIGHT
-                }
-                canvas.drawText("كبّر اللوحة لقراءة النص", textRightX, 232f, warnPaint)
-            } else {
-                canvas.drawText(subtitle, textRightX, 224f, bodyPaint)
-                if (showDebugCounters) {
-                    canvas.drawText("التفعيلات: $tapCount", textRightX, 294f, bodyPaint)
-                }
-            }
-
-            // Unified bottom control pill on consistent 8px grid (72px height, 6 equal 56px slots, 28px vector icons)
-            val pillW = 460f
-            val pillLeft = (w - pillW) / 2f
-            val pillTop = cardBottom + 14f
-            val pillRect = RectF(pillLeft, pillTop, pillLeft + pillW, pillTop + 68f)
-            val pillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(195, 34, 34, 38) }
             val pillStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = 2f
-                color = Color.argb(90, 255, 255, 255)
+                strokeWidth = 2.5f
+                color = if (highlighted) Color.argb(175, 255, 255, 255) else Color.argb(95, 255, 255, 255)
             }
-            canvas.drawRoundRect(pillRect, 34f, 34f, pillBg)
-            canvas.drawRoundRect(pillRect, 34f, 34f, pillStroke)
+            canvas.drawRoundRect(pillRect, 36f, 36f, pillBg)
+            canvas.drawRoundRect(pillRect, 36f, 36f, pillStroke)
 
             val vectorStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
@@ -636,15 +769,14 @@ class SpatialRenderer(
                 color = Color.WHITE
             }
 
-            val slotCount = 6
             val innerStart = pillRect.left + 44f
-            val slotStep = (pillRect.width() - 88f) / (slotCount - 1)
+            val slotStep = (pillRect.width() - 88f) / 5f
             val cy = pillRect.centerY()
             val iconHalf = 11f
 
-            // Slot 0: Rewind vector arc
+            // Slot 0: Rewind / Back
             drawRewindVector(canvas, innerStart + 0 * slotStep, cy, iconHalf, vectorStroke)
-            // Slot 1: Play / Pause inside crisp white circle
+            // Slot 1: Play / Pause white circle
             val playCx = innerStart + 1 * slotStep
             val activeCircle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(245, 255, 255, 255) }
             canvas.drawCircle(playCx, cy, 24f, activeCircle)
@@ -663,34 +795,88 @@ class SpatialRenderer(
             }
             vectorFill.color = Color.WHITE
 
-            // Slot 2: Forward vector arc
+            // Slot 2: Forward
             drawForwardVector(canvas, innerStart + 2 * slotStep, cy, iconHalf, vectorStroke)
-            // Slot 3: Volume speaker vector
+            // Slot 3: Speaker / Audio
             drawVolumeVector(canvas, innerStart + 3 * slotStep, cy, iconHalf, vectorStroke)
-            // Slot 4: Expand diagonal arrows vector
+            // Slot 4: Expand / Curve
             drawExpandVector(canvas, innerStart + 4 * slotStep, cy, iconHalf, vectorStroke)
-            // Slot 5: Red Close X vector
+            // Slot 5: Red Close X
             val closeCx = innerStart + 5 * slotStep
             vectorStroke.color = Color.rgb(255, 107, 107)
             canvas.drawLine(closeCx - 8f, cy - 8f, closeCx + 8f, cy + 8f, vectorStroke)
             canvas.drawLine(closeCx + 8f, cy - 8f, closeCx - 8f, cy + 8f, vectorStroke)
             vectorStroke.color = Color.WHITE
 
-            // Bottom centre handle pill (white by default, pink when pinched)
+            // Centred Meta Quest handle bar directly beneath chrome pill (pink when pinched)
             val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (handleTinted) Color.rgb(255, 105, 180) else Color.argb(230, 255, 255, 255)
+                color = if (handleTinted) Color.rgb(255, 105, 180) else Color.argb(235, 255, 255, 255)
             }
-            canvas.drawRoundRect(RectF(w * 0.42f, h - 14f, w * 0.58f, h - 5f), 5f, 5f, handlePaint)
+            canvas.drawRoundRect(RectF(w * 0.36f, 96f, w * 0.64f, 110f), 7f, 7f, handlePaint)
+            return bmp
+        }
 
-            // Bottom-right curved white corner resize bracket
-            val bracketPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(230, 255, 255, 255)
-                strokeWidth = 5f
-                strokeCap = Paint.Cap.ROUND
-                style = Paint.Style.STROKE
+        fun renderTestCardBitmap(
+            title: String,
+            subtitle: String,
+            tapCount: Int,
+            isHighlighted: Boolean,
+            handleTinted: Boolean = false,
+            sharedScreenBadge: Boolean = false,
+            enlargeHint: Boolean = false,
+            isPlaying: Boolean = false,
+            showDebugCounters: Boolean = false,
+        ): Bitmap {
+            val w = 1024
+            val h = 640
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (isHighlighted) Color.argb(240, 38, 40, 46) else Color.argb(230, 28, 30, 36)
             }
-            canvas.drawLine(w - 52f, cardBottom - 10f, w - 20f, cardBottom - 10f, bracketPaint)
-            canvas.drawLine(w - 20f, cardBottom - 42f, w - 20f, cardBottom - 10f, bracketPaint)
+            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
+
+            if (sharedScreenBadge) {
+                val badgeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(198, 40, 40) }
+                val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE
+                    textSize = 26f
+                    isFakeBoldText = true
+                    textAlign = Paint.Align.CENTER
+                }
+                val badgeRect = RectF(32f, 32f, 240f, 82f)
+                canvas.drawRoundRect(badgeRect, 16f, 16f, badgeBg)
+                canvas.drawText("شاشة مشتركة", badgeRect.centerX(), badgeRect.centerY() + 9f, badgeText)
+            }
+
+            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 48f
+                isFakeBoldText = true
+                textAlign = Paint.Align.RIGHT
+            }
+            val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(235, 224, 228, 236)
+                textSize = 34f
+                textAlign = Paint.Align.RIGHT
+            }
+            val textRightX = w - 56f
+            canvas.drawText(title, textRightX, 148f, titlePaint)
+            if (enlargeHint) {
+                val warnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(255, 213, 79)
+                    textSize = 36f
+                    isFakeBoldText = true
+                    textAlign = Paint.Align.RIGHT
+                }
+                canvas.drawText("كبّر اللوحة لقراءة النص", textRightX, 240f, warnPaint)
+            } else {
+                canvas.drawText(subtitle, textRightX, 234f, bodyPaint)
+                if (showDebugCounters) {
+                    canvas.drawText("التفعيلات: $tapCount", textRightX, 304f, bodyPaint)
+                }
+            }
             return bmp
         }
 
@@ -801,13 +987,59 @@ class SpatialRenderer(
         private const val PANEL_FRAGMENT_SHADER = """#version 300 es
             precision mediump float;
             uniform sampler2D uPanelTex;
+            uniform float uAspect;
             uniform float uHighlight;
             in vec2 vTexCoord;
             out vec4 fragColor;
             void main() {
+                vec2 p = (vTexCoord - vec2(0.5)) * vec2(uAspect, 1.0);
+                float r = 0.045;
+                vec2 halfBox = vec2(0.5 * uAspect, 0.5) - vec2(r);
+                vec2 q = abs(p) - halfBox;
+                float sdf = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+                float mask = 1.0 - smoothstep(-0.004, 0.004, sdf);
+                if (mask < 0.01) discard;
                 vec4 c = texture(uPanelTex, vTexCoord);
-                vec3 tint = mix(c.rgb, c.rgb + vec3(0.08, 0.12, 0.16), uHighlight);
-                fragColor = vec4(tint, c.a);
+                float rim = (1.0 - smoothstep(0.0, 0.009, abs(sdf))) * mask;
+                vec3 col = mix(c.rgb, vec3(1.0), rim * mix(0.42, 0.88, uHighlight));
+                fragColor = vec4(col, c.a * mask);
+            }
+        """
+
+        private const val OES_PANEL_FRAGMENT_SHADER = """#version 300 es
+            #extension GL_OES_EGL_image_external_essl3 : require
+            precision mediump float;
+            uniform samplerExternalOES uPanelTex;
+            uniform mat4 uStMatrix;
+            uniform float uAspect;
+            uniform float uHighlight;
+            in vec2 vTexCoord;
+            out vec4 fragColor;
+            void main() {
+                vec2 p = (vTexCoord - vec2(0.5)) * vec2(uAspect, 1.0);
+                float r = 0.045;
+                vec2 halfBox = vec2(0.5 * uAspect, 0.5) - vec2(r);
+                vec2 q = abs(p) - halfBox;
+                float sdf = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+                float mask = 1.0 - smoothstep(-0.004, 0.004, sdf);
+                if (mask < 0.01) discard;
+                vec2 stUv = (uStMatrix * vec4(vTexCoord.x, 1.0 - vTexCoord.y, 0.0, 1.0)).xy;
+                vec4 c = texture(uPanelTex, stUv);
+                float rim = (1.0 - smoothstep(0.0, 0.009, abs(sdf))) * mask;
+                // Subtle bottom-right corner L-bracket highlight
+                float cornerMask = step(0.88, vTexCoord.x) * step(0.88, vTexCoord.y) * rim;
+                vec3 col = mix(c.rgb, vec3(1.0), max(rim * mix(0.38, 0.85, uHighlight), cornerMask * 0.95));
+                fragColor = vec4(col, mask);
+            }
+        """
+
+        private const val CHROME_FRAGMENT_SHADER = """#version 300 es
+            precision mediump float;
+            uniform sampler2D uChromeTex;
+            in vec2 vTexCoord;
+            out vec4 fragColor;
+            void main() {
+                fragColor = texture(uChromeTex, vTexCoord);
             }
         """
 

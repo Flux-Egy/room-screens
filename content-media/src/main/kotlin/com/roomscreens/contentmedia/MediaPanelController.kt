@@ -97,6 +97,10 @@ class MediaPanelController(
             useController = false
         }
 
+    fun attachVideoSurface(surface: android.view.Surface?) {
+        player.setVideoSurface(surface)
+    }
+
     fun currentState(): MediaPlaybackState = state
 
     fun release() {

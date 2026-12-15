@@ -78,13 +78,16 @@ import com.roomscreens.spatial.LandmarkPoint
 import com.roomscreens.spatial.LayoutPersistence
 import com.roomscreens.spatial.PanelContentType
 import com.roomscreens.spatial.PanelRecord
+import com.roomscreens.spatial.RayPanelIntersection
 import com.roomscreens.spatial.SceneGraph
+import com.roomscreens.spatial.SphericalPose
 import com.roomscreens.spatial.ViewerProfile
 import com.roomscreens.spatial.ViewerProfilePersistence
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var liveContentHost: FrameLayout
     private lateinit var cameraDirectSurfaceView: SurfaceView
     private lateinit var glView: SpatialGlSurfaceView
     private lateinit var handSkeletonOverlay: HandSkeletonOverlayView
@@ -131,6 +134,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cameraSource: CameraPassthroughSource
     private lateinit var headPoseSensor: HeadPoseSensor
     private lateinit var handTracker: MediaPipeHandTracker
+    private lateinit var liveHostManager: LivePanelHostManager
 
     private val sceneGraph = SceneGraph()
     private val dwellStateMachine = DwellStateMachine(DwellConfig(dwellDurationMs = 1200L, jitterGuardDeg = 0.3f))
@@ -148,6 +152,9 @@ class MainActivity : AppCompatActivity() {
     private var remotePcImageView: ImageView? = null
     private var handTrackerSettings = HandTrackerSettings()
     private var handTrackingRequested = false
+    private var wasPinchingContent = false
+    private var activeHandContentPanelId: String? = null
+    private var wasLauncherPinching = false
     @Volatile private var latestHandPosture: HandPosture = HandPosture.NONE
     @Volatile private var tintedHandlePanelId: String? = null
 
@@ -195,7 +202,7 @@ class MainActivity : AppCompatActivity() {
     private val pickVideoLauncher = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
-        val panelId = activeOverlayPanelId ?: return@registerForActivityResult
+        val panelId = activeOverlayPanelId ?: sceneGraph.focusedPanelId ?: "gallery-panel"
         if (uri != null) {
             openMediaInPanel(panelId, uri)
         }
@@ -207,7 +214,9 @@ class MainActivity : AppCompatActivity() {
         val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (!spoken.isNullOrBlank()) {
             webUrlInput.setText(spoken)
-            activeOverlayPanelId?.let { id -> webControllers[id]?.loadUrl(spoken) }
+            (sceneGraph.focusedPanelId ?: activeOverlayPanelId)?.let { id ->
+                webControllers[id]?.loadUrl(spoken)
+            }
         }
     }
 
@@ -257,27 +266,27 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     if (status is HandTrackerStatus.Failed) {
                         handTrackingRequested = false
+                        updateHandsButtonVisual()
                         showStatusNotice(getString(R.string.hand_settings_title) + ": تعذّر تشغيل نموذج تتبع اليد.")
+                    } else if (status is HandTrackerStatus.Active) {
+                        updateHandsButtonVisual()
                     }
                 }
             },
         )
+        liveHostManager = LivePanelHostManager(liveContentHost, glView.spatialRenderer)
 
         setupDirectCameraSurfaceHolder()
         restoreOrSeedPanels()
         restoreViewerProfile()
         cubesGame.restoreUnlockedLevel(getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getInt("cubes_unlocked", 1))
         wireHudAndLauncher()
+        wireGlSurfaceCallbacks()
         wirePanelChrome()
         wireKeyboard()
         configureSpeechCapability()
+        updateHandsButtonVisual()
 
-        glView.onPanelTapped = { panelId, _, _ ->
-            if (launcherOverlay.visibility != View.VISIBLE) {
-                inputArbitrator.reportTouch(System.currentTimeMillis())
-                activatePanel(panelId)
-            }
-        }
         glView.onCameraSurfaceCreated = { st ->
             cameraSurfaceTexture = st
             runOnUiThread {
@@ -317,38 +326,248 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun wireGlSurfaceCallbacks() {
+        glView.onPanelTapped = { panelId, _, _ ->
+            if (launcherOverlay.visibility != View.VISIBLE) {
+                inputArbitrator.reportTouch(System.currentTimeMillis())
+                activatePanel(panelId)
+            }
+        }
+        glView.onPanelContentTouch = { panelId, action, u, v ->
+            if (launcherOverlay.visibility != View.VISIBLE) {
+                inputArbitrator.reportTouch(System.currentTimeMillis())
+                if (action == MotionEvent.ACTION_DOWN) {
+                    sceneGraph.focusPanel(panelId)
+                    liveHostManager.focusedPanelId = panelId
+                }
+                liveHostManager.dispatchTouch(panelId, action, u, v)
+            }
+        }
+        glView.onPanelChromeClick = { panelId, slotIndex ->
+            inputArbitrator.reportTouch(System.currentTimeMillis())
+            handlePanelChromeSlot(panelId, slotIndex)
+        }
+        glView.onPanelHandleDrag = { panelId, dAzDeg, dElDeg, finished ->
+            inputArbitrator.reportTouch(System.currentTimeMillis())
+            tintedHandlePanelId = if (finished) null else panelId
+            glView.spatialRenderer.tintedHandlePanelId = tintedHandlePanelId
+            if (!finished) {
+                sceneGraph.getPanel(panelId)?.let { p ->
+                    sceneGraph.movePanel(
+                        id = panelId,
+                        newAzimuthDeg = p.pose.azimuthDeg + dAzDeg,
+                        newElevationDeg = p.pose.elevationDeg + dElDeg,
+                    )
+                }
+            }
+            syncPanelsToRenderer()
+        }
+        glView.onPanelCornerResize = { panelId, dWidthDeg, dAspect, _ ->
+            inputArbitrator.reportTouch(System.currentTimeMillis())
+            sceneGraph.getPanel(panelId)?.let { p ->
+                sceneGraph.resizePanelWithAspect(
+                    id = panelId,
+                    newWidthDeg = p.widthDeg + dWidthDeg,
+                    newAspectRatio = p.aspectRatio + dAspect,
+                )
+            }
+            syncPanelsToRenderer()
+        }
+    }
+
+    private fun handlePanelChromeSlot(panelId: String, slotIndex: Int) {
+        sceneGraph.focusPanel(panelId)
+        liveHostManager.focusedPanelId = panelId
+        val panel = sceneGraph.getPanel(panelId) ?: return
+        when (slotIndex) {
+            0 -> {
+                webControllers[panelId]?.goBack() ?: mediaControllers[panelId]?.seekRelativeMs(-10_000L)
+            }
+            1 -> {
+                val media = mediaControllers[panelId]
+                if (media != null) {
+                    media.togglePlayPause()
+                } else {
+                    sceneGraph.updatePanelState(panelId, isPlaying = !panel.isPlaying)
+                }
+                syncPanelsToRenderer()
+            }
+            2 -> {
+                webControllers[panelId]?.goForward() ?: mediaControllers[panelId]?.seekRelativeMs(10_000L)
+            }
+            3 -> {
+                if (panel.contentType == PanelContentType.WEB) {
+                    webControllers[panelId]?.openInExternalBrowser()
+                } else {
+                    mediaControllers[panelId]?.toggleMute()
+                }
+            }
+            4 -> {
+                val isWide = panel.widthDeg >= 60f
+                val targetW = if (isWide) 40f else 76f
+                val targetAspect = if (isWide) 0.85f else 16f / 9f
+                sceneGraph.resizePanelWithAspect(panelId, targetW, targetAspect)
+                syncPanelsToRenderer()
+            }
+            5 -> closePanel(panelId)
+        }
+    }
+
     private fun handleDebugLaunchIntent(launchIntent: Intent?) {
         if (!BuildConfig.DEBUG || launchIntent == null) return
         val action = launchIntent.getStringExtra("debug_open") ?: return
         uiHandler.post {
             when (action) {
+                "multitask" -> setupQuestMultitaskShowcase()
+                "curved_cinema" -> setupCurvedCinemaShowcase()
+                "env_campfire" -> {
+                    selectEnvironment(EnvironmentScene.NIGHT_FOREST_CAMPFIRE)
+                    setupQuestMultitaskShowcase()
+                }
+                "hands_on" -> {
+                    setupQuestMultitaskShowcase()
+                    setHandTrackingEnabled(true)
+                }
                 "launcher" -> openLauncher(showEnvironments = false)
                 "environments" -> openLauncher(showEnvironments = true)
                 "web_panel" -> {
                     closeLauncher(restoreFocusedPanel = false)
-                    val html = "data:text/html;charset=utf-8," + Uri.encode(
-                        "<!doctype html><html dir='rtl' lang='ar'><body style='margin:0;background:#16161a;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center'><div><h1 style='font-size:28px;margin-bottom:12px'>متصفح شاشات الغرفة</h1><p style='font-size:18px;color:#cfd4dc'>أدخل عنوان أي موقع في الشريط أدناه لعرضه مباشرة داخل هذه اللوحة العائمة.</p></div></body></html>",
+                    spawnLiveWebWindow(
+                        id = "yt",
+                        title = "متصفح شاشات الغرفة",
+                        url = buildArabicShowcaseHtml("متصفح شاشات الغرفة", "تصفح النوافذ العائمة بجانب بعضها مع التمرير والتكبير والتقويس الفوري.", "#1E88E5"),
+                        widthDeg = 52f,
+                        aspectRatio = 16f / 10f,
+                        openInlineOverlay = true,
                     )
-                    spawnOrFocusWebPanel("yt", "متصفح الويب", html, widthDeg = 60f)
                     webUrlInput.setText("https://example.org")
                 }
                 "game_cubes" -> {
                     closeLauncher(restoreFocusedPanel = false)
-                    openOwnGamePanel("game-cubes", "مكعبات", PanelContentType.GAME_CUBES)
-                }
-                "game_island" -> {
-                    closeLauncher(restoreFocusedPanel = false)
-                    openOwnGamePanel("game-island", "الجزيرة", PanelContentType.GAME_ISLAND)
-                }
-                "game_backrooms" -> {
-                    closeLauncher(restoreFocusedPanel = false)
-                    openOwnGamePanel("game-backrooms", "الغرف الخلفية", PanelContentType.GAME_BACKROOMS)
+                    openOwnGamePanel("game-cubes", "مكعبات", PanelContentType.GAME_CUBES, inWorld3D = false)
                 }
                 "capability" -> uiHandler.postDelayed({ capabilityButton.performClick() }, 1800L)
                 "debug_on" -> setDebugOverlaysEnabled(true)
                 "debug_off" -> setDebugOverlaysEnabled(false)
             }
         }
+    }
+
+    private fun setupQuestMultitaskShowcase() {
+        closeLauncher(restoreFocusedPanel = false)
+        focusedPanelContainer.visibility = View.GONE
+        glView.spatialRenderer.suppressPanelsForFocusedOverlay = false
+        clearExistingShowcasePanels()
+
+        val pose = glView.spatialRenderer.effectiveHeadPose()
+        // Left floating 3D Media/Video showcase window
+        spawnLiveWebWindow(
+            id = "quest-video",
+            title = "مقاطع الفيديو",
+            url = buildArabicVideoShowcaseHtml(),
+            widthDeg = 38f,
+            aspectRatio = 0.85f,
+            azimuthOffset = -44f,
+            elevationDeg = pose.pitchDeg,
+            openInlineOverlay = false,
+        )
+        // Center floating 3D Browser window
+        spawnLiveWebWindow(
+            id = "quest-browser",
+            title = "متصفح الويب",
+            url = buildArabicShowcaseHtml(
+                "متصفح شاشات الغرفة",
+                "نوافذ ثلاثية الأبعاد متزامنة • حرّك الشريط السفلي أو اسحب الزاوية للتكبير.",
+                "#1E88E5",
+            ),
+            widthDeg = 42f,
+            aspectRatio = 0.90f,
+            azimuthOffset = 0f,
+            elevationDeg = pose.pitchDeg,
+            openInlineOverlay = false,
+        )
+        // Right floating 3D Live Cubes Game window
+        openOwnGamePanel(
+            id = "game-cubes",
+            title = "مكعبات",
+            type = PanelContentType.GAME_CUBES,
+            inWorld3D = true,
+            azimuthOffset = 44f,
+        )
+        sceneGraph.focusPanel("quest-browser")
+        liveHostManager.focusedPanelId = "quest-browser"
+        syncPanelsToRenderer()
+    }
+
+    private fun setupCurvedCinemaShowcase() {
+        closeLauncher(restoreFocusedPanel = false)
+        focusedPanelContainer.visibility = View.GONE
+        glView.spatialRenderer.suppressPanelsForFocusedOverlay = false
+        clearExistingShowcasePanels()
+
+        spawnLiveWebWindow(
+            id = "quest-cinema",
+            title = "عرض سينمائي منحنٍ",
+            url = buildArabicShowcaseHtml(
+                "شاشة واسعة منحنية",
+                "الشاشات العريضة فوق ٦٠° تنحني تلقائياً نحو المشاهد مع تمرير ولمس مباشر.",
+                "#43A047",
+            ),
+            widthDeg = 76f,
+            aspectRatio = 16f / 9f,
+            azimuthOffset = 0f,
+            elevationDeg = glView.spatialRenderer.effectiveHeadPose().pitchDeg,
+            openInlineOverlay = false,
+        )
+        syncPanelsToRenderer()
+    }
+
+    private fun clearExistingShowcasePanels() {
+        sceneGraph.listPanels().forEach { p ->
+            liveHostManager.detachPanel(p.id)
+            webControllers.remove(p.id)?.destroy()
+            mediaControllers.remove(p.id)?.release()
+            sceneGraph.removePanel(p.id)
+            glView.spatialRenderer.removePanelTexture(p.id)
+        }
+    }
+
+    private fun buildArabicShowcaseHtml(heading: String, subtitle: String, accentHex: String): String {
+        val html = """
+            <!doctype html>
+            <html dir="rtl" lang="ar">
+            <body style="margin:0;background:linear-gradient(145deg,#181920,#232632);color:#fff;font-family:sans-serif;padding:40px;box-sizing:border-box;height:100vh;display:flex;flex-direction:column;justify-content:space-between;">
+              <div style="display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.08);padding:18px 24px;border-radius:999px;border:1px solid rgba(255,255,255,0.18);">
+                <span style="font-size:26px;font-weight:700;">$heading</span>
+                <span style="width:18px;height:18px;border-radius:50%;background:$accentHex;display:inline-block;"></span>
+              </div>
+              <div style="background:rgba(255,255,255,0.06);padding:32px;border-radius:28px;border:1px solid rgba(255,255,255,0.12);">
+                <div style="font-size:32px;font-weight:700;margin-bottom:16px;">تجربة النوافذ العائمة</div>
+                <p style="font-size:24px;line-height:1.6;color:#d6dce6;margin:0;">$subtitle</p>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;">
+                <div style="background:rgba(255,255,255,0.08);padding:22px;border-radius:20px;font-size:22px;text-align:center;">المفضلة</div>
+                <div style="background:rgba(255,255,255,0.08);padding:22px;border-radius:20px;font-size:22px;text-align:center;">البحث السريع</div>
+              </div>
+            </body>
+            </html>
+        """.trimIndent()
+        return "data:text/html;charset=utf-8," + Uri.encode(html)
+    }
+
+    private fun buildArabicVideoShowcaseHtml(): String {
+        val html = """
+            <!doctype html>
+            <html dir="rtl" lang="ar">
+            <body style="margin:0;background:#16171d;color:#fff;font-family:sans-serif;padding:34px;box-sizing:border-box;height:100vh;display:flex;flex-direction:column;gap:20px;">
+              <div style="font-size:28px;font-weight:700;padding:8px 12px;">مقاطع الفيديو</div>
+              <div style="height:340px;border-radius:24px;background:linear-gradient(135deg,#2c3e50,#e53935);display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:700;border:1px solid rgba(255,255,255,0.2);">بث مرئي مباشر</div>
+              <div style="height:240px;border-radius:24px;background:linear-gradient(135deg,#1d4350,#a43931);display:flex;align-items:center;justify-content:center;font-size:24px;border:1px solid rgba(255,255,255,0.16);">مقترح لك الآن</div>
+              <div style="flex:1;border-radius:24px;background:rgba(255,255,255,0.07);padding:22px;font-size:22px;color:#cfd6e2;">اسحب الشريط السفلي لتحريك النافذة في الفضاء</div>
+            </body>
+            </html>
+        """.trimIndent()
+        return "data:text/html;charset=utf-8," + Uri.encode(html)
     }
 
     private fun isDebugOverlayActive(): Boolean =
@@ -365,6 +584,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         glView.onResume()
+        liveHostManager.start()
         hasRotationSensor = headPoseSensor.start { pose ->
             glView.spatialRenderer.sensorHeadPose = pose
             if (!initialPoseCentered) {
@@ -387,6 +607,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         uiHandler.removeCallbacks(gazeLoop)
+        liveHostManager.stop()
         persistPanels()
         headPoseSensor.stop()
         cameraSource.stop()
@@ -397,6 +618,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        liveHostManager.clearAll()
         webControllers.values.forEach { it.destroy() }
         webControllers.clear()
         mediaControllers.values.forEach { it.release() }
@@ -486,6 +708,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindViews() {
+        liveContentHost = findViewById(R.id.liveContentHost)
         cameraDirectSurfaceView = findViewById(R.id.cameraDirectSurfaceView)
         glView = findViewById(R.id.spatialGlView)
         handSkeletonOverlay = findViewById(R.id.handSkeletonOverlay)
@@ -531,7 +754,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openLauncher(showEnvironments: Boolean) {
-        // Suppress panel rendering & focused content while launcher tiles are open (Fix 2)
         glView.spatialRenderer.suppressPanelsForLauncher = true
         glView.spatialRenderer.suppressPanelsForFocusedOverlay = false
         focusedPanelContainer.animate().cancel()
@@ -544,12 +766,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun closeLauncher(restoreFocusedPanel: Boolean = true) {
         animateGlassHide(launcherOverlay)
+        launcherOverlay.setHoveredItemId(null)
         glView.spatialRenderer.suppressPanelsForLauncher = false
         val restore = restoreFocusedPanel && activeOverlayPanelId != null
         glView.spatialRenderer.suppressPanelsForFocusedOverlay = restore
         if (restore) {
             animateGlassShow(focusedPanelContainer)
         }
+    }
+
+    private fun updateHandsButtonVisual() {
+        val active = handTrackingRequested && handTracker.isEnabled()
+        handsButton.setBackgroundResource(if (active) R.drawable.bg_circle_active else R.drawable.bg_icon_slot_ripple)
+        handsButton.setColorFilter(if (active) Color.rgb(24, 24, 28) else Color.WHITE)
     }
 
     private fun wireHudAndLauncher() {
@@ -565,7 +794,12 @@ class MainActivity : AppCompatActivity() {
             inputArbitrator.reportTouch(System.currentTimeMillis())
             openLauncher(showEnvironments = true)
         }
+        // Single tap toggles hand tracking ON/OFF directly; long press opens advanced settings
         handsButton.setOnClickListener {
+            inputArbitrator.reportTouch(System.currentTimeMillis())
+            setHandTrackingEnabled(!handTrackingRequested)
+        }
+        handsButton.setOnLongClickListener {
             inputArbitrator.reportTouch(System.currentTimeMillis())
             HandSettingsDialog.show(
                 context = this,
@@ -580,6 +814,7 @@ class MainActivity : AppCompatActivity() {
                 handGestureEngine.config = newConfig
                 setHandTrackingEnabled(enabled)
             }
+            true
         }
         vrViewerButton.setOnClickListener {
             inputArbitrator.reportTouch(System.currentTimeMillis())
@@ -629,14 +864,14 @@ class MainActivity : AppCompatActivity() {
         launcherOverlay.onArrangeInFront = {
             sceneGraph.arrangeInFront(glView.spatialRenderer.effectiveHeadPose())
             syncPanelsToRenderer()
-            closeLauncher(restoreFocusedPanel = true)
+            closeLauncher(restoreFocusedPanel = false)
         }
         launcherOverlay.onEnvironmentSelected = { scene ->
-            closeLauncher(restoreFocusedPanel = true)
+            closeLauncher(restoreFocusedPanel = false)
             selectEnvironment(scene)
         }
         launcherOverlay.onOpenEnvironments = {
-            closeLauncher(restoreFocusedPanel = true)
+            closeLauncher(restoreFocusedPanel = false)
             showEnvironmentPicker()
         }
         launcherOverlay.onExitLauncher = {
@@ -650,28 +885,82 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleLauncherItem(item: LauncherItem) {
         when (item.id) {
-            "youtube" -> spawnOrFocusWebPanel("yt", "مقاطع الفيديو", "https://m.youtube.com", widthDeg = 68f)
-            "instagram" -> spawnOrFocusWebPanel("ig", "الصور", "https://www.instagram.com")
-            "tiktok" -> spawnOrFocusWebPanel("tt", "المقاطع القصيرة", "https://www.tiktok.com")
-            "browser" -> spawnOrFocusWebPanel("web-${panelSeq++}", "متصفح الويب", "https://example.org")
-            "open_url" -> spawnOrFocusWebPanel("url-${panelSeq++}", "صفحة ويب", "https://example.org", showKeyboard = true)
-            "roblox_web" -> spawnOrFocusWebPanel("roblox", "بوابة الألعاب الأولى", "https://www.roblox.com")
-            "crazygames_web" -> spawnOrFocusWebPanel("crazygames", "بوابة الألعاب الثانية", "https://www.crazygames.com")
+            "youtube" -> spawnLiveWebWindow("yt", "مقاطع الفيديو", "https://m.youtube.com", widthDeg = 46f, aspectRatio = 0.85f)
+            "instagram" -> spawnLiveWebWindow("ig", "الصور", "https://www.instagram.com", widthDeg = 40f, aspectRatio = 0.85f)
+            "tiktok" -> spawnLiveWebWindow("tt", "المقاطع القصيرة", "https://www.tiktok.com", widthDeg = 40f, aspectRatio = 0.85f)
+            "browser" -> spawnLiveWebWindow("web-${panelSeq++}", "متصفح الويب", "https://example.org", widthDeg = 44f, aspectRatio = 0.90f)
+            "open_url" -> spawnLiveWebWindow("url-${panelSeq++}", "صفحة ويب", "https://example.org", widthDeg = 52f, aspectRatio = 16f / 10f, openInlineOverlay = true, showKeyboard = true)
+            "roblox_web" -> spawnLiveWebWindow("roblox", "بوابة الألعاب ١", "https://www.roblox.com", widthDeg = 50f, aspectRatio = 16f / 10f)
+            "crazygames_web" -> spawnLiveWebWindow("crazygames", "بوابة الألعاب ٢", "https://www.crazygames.com", widthDeg = 50f, aspectRatio = 16f / 10f)
             "gallery" -> spawnOrFocusGalleryPanel()
-            "game_backrooms" -> openOwnGamePanel("game-backrooms", "الغرف الخلفية", PanelContentType.GAME_BACKROOMS)
-            "game_cubes" -> openOwnGamePanel("game-cubes", "مكعبات", PanelContentType.GAME_CUBES)
-            "game_island" -> openOwnGamePanel("game-island", "الجزيرة", PanelContentType.GAME_ISLAND)
+            "game_backrooms" -> openOwnGamePanel("game-backrooms", "الغرف الخلفية", PanelContentType.GAME_BACKROOMS, inWorld3D = true)
+            "game_cubes" -> openOwnGamePanel("game-cubes", "مكعبات", PanelContentType.GAME_CUBES, inWorld3D = true)
+            "game_island" -> openOwnGamePanel("game-island", "الجزيرة", PanelContentType.GAME_ISLAND, inWorld3D = true)
             "mirror_screen" -> requestMirrorPanel()
             "remote_pc" -> showRemotePcPairingDialog()
             else -> showExternalAppsDialog()
         }
     }
 
-    private fun openOwnGamePanel(id: String, title: String, type: PanelContentType) {
-        val added = tryAddPanel(id, title, type, "", 62f) ?: return
+    private fun spawnLiveWebWindow(
+        id: String,
+        title: String,
+        url: String,
+        widthDeg: Float = 44f,
+        aspectRatio: Float = 0.90f,
+        azimuthOffset: Float? = null,
+        elevationDeg: Float? = null,
+        openInlineOverlay: Boolean = false,
+        showKeyboard: Boolean = false,
+    ) {
+        val added = tryAddPanel(id, title, PanelContentType.WEB, url, widthDeg, aspectRatio = aspectRatio) ?: return
+        if (azimuthOffset != null) {
+            val curPose = glView.spatialRenderer.effectiveHeadPose()
+            sceneGraph.movePanel(added.id, curPose.yawDeg + azimuthOffset, elevationDeg ?: curPose.pitchDeg)
+        }
+        val controller = webControllers.getOrPut(added.id) {
+            WebPanelController(this, BuildConfig.VERSION_NAME) { status ->
+                runOnUiThread {
+                    if (activeOverlayPanelId == added.id) {
+                        webUrlInput.setText(status.currentUrl)
+                        if (status.errorMessage != null) {
+                            panelNoticeBar.visibility = View.VISIBLE
+                            panelNoticeText.text = "هذه اللوحة تعرض صفحة عبر المتصفح المدمج وقد لا تدعم هذا الموقع."
+                        } else {
+                            panelNoticeBar.visibility = View.GONE
+                        }
+                    }
+                }
+            }.also { it.loadUrl(url) }
+        }
+
+        if (openInlineOverlay) {
+            openFocusedOverlay(added.id)
+            attachToPanelSlot(controller.webView)
+            panelBottomBar.visibility = View.VISIBLE
+            webUrlInput.setText(url)
+            onScreenKeyboard.visibility = if (showKeyboard) View.VISIBLE else View.GONE
+        } else {
+            focusedPanelContainer.visibility = View.GONE
+            glView.spatialRenderer.suppressPanelsForFocusedOverlay = false
+            liveHostManager.focusedPanelId = added.id
+            liveHostManager.attachPanelView(added.id, controller.webView, aspectRatio)
+        }
         syncPanelsToRenderer()
-        openFocusedOverlay(added.id)
-        panelBottomBar.visibility = View.GONE
+    }
+
+    private fun openOwnGamePanel(
+        id: String,
+        title: String,
+        type: PanelContentType,
+        inWorld3D: Boolean = true,
+        azimuthOffset: Float? = null,
+    ) {
+        val added = tryAddPanel(id, title, type, "", 48f, aspectRatio = 1.25f) ?: return
+        if (azimuthOffset != null) {
+            val curPose = glView.spatialRenderer.effectiveHeadPose()
+            sceneGraph.movePanel(added.id, curPose.yawDeg + azimuthOffset, curPose.pitchDeg)
+        }
         val gameView = when (type) {
             PanelContentType.GAME_BACKROOMS -> OwnGamePanelFactory.createBackroomsView(this, backroomsGame)
             PanelContentType.GAME_CUBES -> OwnGamePanelFactory.createCubesView(this, cubesGame) { unlocked ->
@@ -680,7 +969,17 @@ class MainActivity : AppCompatActivity() {
             PanelContentType.GAME_ISLAND -> OwnGamePanelFactory.createIslandView(this, islandGame)
             else -> View(this)
         }
-        attachToPanelSlot(gameView)
+        if (inWorld3D) {
+            focusedPanelContainer.visibility = View.GONE
+            glView.spatialRenderer.suppressPanelsForFocusedOverlay = false
+            liveHostManager.focusedPanelId = added.id
+            liveHostManager.attachPanelView(added.id, gameView, aspectRatio = 1.25f)
+        } else {
+            openFocusedOverlay(added.id)
+            panelBottomBar.visibility = View.GONE
+            attachToPanelSlot(gameView)
+        }
+        syncPanelsToRenderer()
     }
 
     private fun requestMirrorPanel() {
@@ -691,7 +990,10 @@ class MainActivity : AppCompatActivity() {
         val ctrl = mirrorController ?: MirrorSessionController(
             context = this,
             onFrame = { bmp ->
-                runOnUiThread { mirrorImageView?.setImageBitmap(bmp) }
+                runOnUiThread {
+                    mirrorImageView?.setImageBitmap(bmp)
+                    glView.spatialRenderer.updatePanelBitmap("mirror-panel", bmp)
+                }
             },
             onStopped = {
                 runOnUiThread {
@@ -699,6 +1001,7 @@ class MainActivity : AppCompatActivity() {
                     if (activeOverlayPanelId == "mirror-panel") {
                         focusedPanelContainer.visibility = View.GONE
                         activeOverlayPanelId = null
+                        glView.spatialRenderer.suppressPanelsForFocusedOverlay = false
                     }
                     sceneGraph.removePanel("mirror-panel")
                     glView.spatialRenderer.removePanelTexture("mirror-panel")
@@ -779,7 +1082,12 @@ class MainActivity : AppCompatActivity() {
 
         val client = remotePcClient ?: RemotePcClient(
             scope = lifecycleScope,
-            onFrame = { bmp -> runOnUiThread { remotePcImageView?.setImageBitmap(bmp) } },
+            onFrame = { bmp ->
+                runOnUiThread {
+                    remotePcImageView?.setImageBitmap(bmp)
+                    glView.spatialRenderer.updatePanelBitmap("remote-pc", bmp)
+                }
+            },
             onState = { st ->
                 runOnUiThread {
                     when (st) {
@@ -825,48 +1133,20 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun spawnOrFocusWebPanel(
-        id: String,
-        title: String,
-        url: String,
-        widthDeg: Float = 48f,
-        showKeyboard: Boolean = false,
-    ) {
-        val added = tryAddPanel(id, title, PanelContentType.WEB, url, widthDeg) ?: return
-        syncPanelsToRenderer()
-        openFocusedOverlay(added.id)
-        val controller = webControllers.getOrPut(added.id) {
-            WebPanelController(this, BuildConfig.VERSION_NAME) { status ->
-                runOnUiThread {
-                    if (activeOverlayPanelId == added.id) {
-                        webUrlInput.setText(status.currentUrl)
-                        if (status.errorMessage != null) {
-                            panelNoticeBar.visibility = View.VISIBLE
-                            panelNoticeText.text = "هذه اللوحة تعرض صفحة عبر المتصفح المدمج وقد لا تدعم هذا الموقع."
-                        } else {
-                            panelNoticeBar.visibility = View.GONE
-                        }
-                    }
-                }
-            }.also { it.loadUrl(url) }
-        }
-        attachToPanelSlot(controller.webView)
-        panelBottomBar.visibility = View.VISIBLE
-        webUrlInput.setText(if (url == "about:blank") "" else url)
-        onScreenKeyboard.visibility = if (showKeyboard) View.VISIBLE else View.GONE
-    }
-
     private fun spawnOrFocusGalleryPanel() {
         val id = "gallery-panel"
         val added = tryAddPanel(id, "معرض الفيديو", PanelContentType.GALLERY, "", 56f) ?: return
         syncPanelsToRenderer()
-        openFocusedOverlay(added.id)
-        panelBottomBar.visibility = View.GONE
         val existingMedia = mediaControllers[id]
         if (existingMedia != null && existingMedia.currentState().sourceUri.isNotBlank()) {
-            attachToPanelSlot(existingMedia.createPlayerView(this))
-            updatePlayPauseIcon(existingMedia.currentState().isPlaying)
+            glView.spatialRenderer.requestLiveSurface(id, 1280, 720) { surf ->
+                runOnUiThread { existingMedia.attachVideoSurface(surf) }
+            }
+            focusedPanelContainer.visibility = View.GONE
+            glView.spatialRenderer.suppressPanelsForFocusedOverlay = false
         } else {
+            openFocusedOverlay(added.id)
+            panelBottomBar.visibility = View.GONE
             showGalleryEmptyState()
         }
     }
@@ -907,6 +1187,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     sceneGraph.updatePanelState(panelId, isPlaying = state.isPlaying, sourceUri = state.sourceUri)
                     ambientAudio.setDucking(state.isPlaying)
+                    syncPanelsToRenderer()
                     if (activeOverlayPanelId == panelId) {
                         updatePlayPauseIcon(state.isPlaying)
                         toolbarSpeed.text = formatSpeedArabic(state.speed)
@@ -915,7 +1196,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
         controller.loadUri(uri)
-        attachToPanelSlot(controller.createPlayerView(this))
+        focusedPanelContainer.visibility = View.GONE
+        activeOverlayPanelId = null
+        glView.spatialRenderer.suppressPanelsForFocusedOverlay = false
+        glView.spatialRenderer.requestLiveSurface(panelId, 1280, 720) { surf ->
+            runOnUiThread { controller.attachVideoSurface(surf) }
+        }
     }
 
     private fun formatSpeedArabic(speed: Float): String = when {
@@ -986,7 +1272,7 @@ class MainActivity : AppCompatActivity() {
         panelOpenExternalBtn.setOnClickListener { activeOverlayPanelId?.let { webControllers[it]?.openInExternalBrowser() } }
         webGoBtn.setOnClickListener {
             val url = webUrlInput.text?.toString().orEmpty()
-            activeOverlayPanelId?.let { webControllers[it]?.loadUrl(url) }
+            (activeOverlayPanelId ?: sceneGraph.focusedPanelId)?.let { webControllers[it]?.loadUrl(url) }
             onScreenKeyboard.visibility = View.GONE
         }
         webKeyboardBtn.setOnClickListener {
@@ -1075,7 +1361,6 @@ class MainActivity : AppCompatActivity() {
             }
             showStatusNotice(getString(R.string.stereo_flat_escape_notice))
         } else {
-            // Stereo renders left/right eyes through OES texture on GLSurfaceView
             glView.spatialRenderer.directCameraSurfaceActive = false
             cameraDirectSurfaceView.visibility = View.GONE
             if (currentEnvironment.usesCamera && hasCameraPermission()) {
@@ -1228,6 +1513,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun closePanel(panelId: String) {
+        liveHostManager.detachPanel(panelId)
         webControllers.remove(panelId)?.destroy()
         mediaControllers.remove(panelId)?.release()
         if (panelId == "mirror-panel") mirrorController?.stop()
@@ -1251,6 +1537,7 @@ class MainActivity : AppCompatActivity() {
         type: PanelContentType,
         uri: String,
         widthDeg: Float,
+        aspectRatio: Float = 16f / 9f,
         isSharedScreen: Boolean = false,
     ): PanelRecord? {
         return when (
@@ -1261,6 +1548,7 @@ class MainActivity : AppCompatActivity() {
                 sourceUri = uri,
                 headPose = glView.spatialRenderer.effectiveHeadPose(),
                 widthDeg = widthDeg,
+                aspectRatio = aspectRatio,
                 isSharedScreen = isSharedScreen,
             )
         ) {
@@ -1330,6 +1618,7 @@ class MainActivity : AppCompatActivity() {
             if (step.stopHandTracking && handTrackingRequested) {
                 handTrackingRequested = false
                 handTracker.stop()
+                updateHandsButtonVisual()
                 showStatusNotice(getString(R.string.thermal_severe_hand_stopped))
                 AlertDialog.Builder(this)
                     .setMessage(R.string.thermal_severe_hand_stopped)
@@ -1390,12 +1679,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun activatePanel(panelId: String) {
         sceneGraph.focusPanel(panelId)
+        liveHostManager.focusedPanelId = panelId
         val count = (panelTapCounts[panelId] ?: 0) + 1
         panelTapCounts[panelId] = count
         val panel = sceneGraph.getPanel(panelId)
         if (panel != null) {
             when (panel.contentType) {
-                PanelContentType.WEB -> spawnOrFocusWebPanel(panel.id, panel.title, panel.sourceUri.ifBlank { "https://example.org" }, panel.widthDeg)
+                PanelContentType.WEB -> spawnLiveWebWindow(panel.id, panel.title, panel.sourceUri.ifBlank { "https://example.org" }, panel.widthDeg, panel.aspectRatio)
                 PanelContentType.GALLERY, PanelContentType.MEDIA -> spawnOrFocusGalleryPanel()
                 else -> Unit
             }
@@ -1414,7 +1704,16 @@ class MainActivity : AppCompatActivity() {
         if (restored.isNotEmpty()) {
             sceneGraph.restorePanels(restored)
             panelSeq = restored.size + 1
+            for (p in restored) {
+                when (p.contentType) {
+                    PanelContentType.WEB -> spawnLiveWebWindow(p.id, p.title, p.sourceUri.ifBlank { "https://example.org" }, p.widthDeg, p.aspectRatio)
+                    PanelContentType.GAME_BACKROOMS, PanelContentType.GAME_CUBES, PanelContentType.GAME_ISLAND ->
+                        openOwnGamePanel(p.id, p.title, p.contentType, inWorld3D = true)
+                    else -> Unit
+                }
+            }
         } else {
+            // Seed a clean Quest-style starter workspace card (plus users can open multi-window tiles from Launcher)
             sceneGraph.addPanel(
                 id = "panel-1",
                 title = getString(R.string.test_panel_title),
@@ -1483,17 +1782,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun setHandTrackingEnabled(enabled: Boolean) {
         handTrackingRequested = enabled
+        updateHandsButtonVisual()
         if (!enabled) {
             handTracker.stop()
             handGestureEngine.reset()
             tintedHandlePanelId = null
+            glView.spatialRenderer.tintedHandlePanelId = null
             latestHandPosture = HandPosture.NONE
             handSkeletonOverlay.updateHand(null, com.roomscreens.spatial.HandGestureFrameOutput(), launcherOverlay.visibility == View.VISIBLE)
             inputArbitrator.clearHand(System.currentTimeMillis())
             if (!currentEnvironment.usesCamera) {
                 cameraSource.stop()
             } else if (hasCameraPermission()) {
-                // Rebind camera without ImageAnalysis so per-frame CPU copy stops completely
                 startCameraIfReady()
             }
             syncPanelsToRenderer()
@@ -1506,24 +1806,44 @@ class MainActivity : AppCompatActivity() {
         val started = handTracker.start(handTrackerSettings)
         if (started) {
             handTracker.setTargetHz(thermalGovernor.currentStep.handHz.coerceAtLeast(10))
+            updateHandsButtonVisual()
             startCameraIfReady()
+        } else {
+            handTrackingRequested = false
+            updateHandsButtonVisual()
         }
     }
 
     private fun handleHandLandmarks(points: List<LandmarkPoint>?, timestampMs: Long) {
         val now = if (timestampMs > 0L) timestampMs else System.currentTimeMillis()
-        val focused = sceneGraph.focusedPanelId?.let { sceneGraph.getPanel(it) }
-        val target = if (points != null && focused != null) {
-            val tip = points[8]
-            val onHandle = tip.y > 0.72f && tip.x in 0.25f..0.75f
-            val onCorner = tip.y > 0.72f && tip.x > 0.75f
-            HandInteractionTarget(
-                panelId = focused.id,
-                onHandleBar = onHandle,
-                onCornerBracket = onCorner,
-            )
+        val launcherVisible = launcherOverlay.visibility == View.VISIBLE
+        val pointerNormX = if (points != null && points.size >= 21) points[8].x else 0.5f
+        val pointerNormY = if (points != null && points.size >= 21) points[8].y else 0.5f
+
+        val glHit: RayPanelIntersection.PanelChromeHit? = if (!launcherVisible && points != null && points.size >= 21) {
+            glView.spatialRenderer.hitTestNormalizedWithChrome(pointerNormX, pointerNormY)
         } else {
-            HandInteractionTarget()
+            null
+        }
+        val launcherHoverItem = if (launcherVisible && points != null && points.size >= 21) {
+            launcherOverlay.hitTestItemAtScreenPoint(pointerNormX * glView.width, pointerNormY * glView.height)
+        } else {
+            null
+        }
+
+        val target = when {
+            launcherHoverItem != null -> HandInteractionTarget(launcherIconId = launcherHoverItem.id)
+            glHit != null -> HandInteractionTarget(
+                panelId = glHit.panelId,
+                onHandleBar = glHit.zone == RayPanelIntersection.PanelHitZone.HANDLE_BAR,
+                onCornerBracket = glHit.zone == RayPanelIntersection.PanelHitZone.CORNER_RESIZE,
+                toolbarControlId = if (glHit.zone == RayPanelIntersection.PanelHitZone.CHROME_BAR) {
+                    "${glHit.panelId}:${glHit.chromeSlotIndex}"
+                } else {
+                    null
+                },
+            )
+            else -> HandInteractionTarget()
         }
 
         val out = handGestureEngine.update(points, now, target)
@@ -1531,8 +1851,10 @@ class MainActivity : AppCompatActivity() {
 
         runOnUiThread {
             handSkeletonOverlay.updateHand(points, out, launcherOverlay.visibility == View.VISIBLE)
+            launcherOverlay.setHoveredItemId(launcherHoverItem?.id)
             if (out.handVisible) {
                 inputArbitrator.reportHand(System.currentTimeMillis())
+                glView.spatialRenderer.highlightedPanelId = glHit?.panelId ?: sceneGraph.focusedPanelId
             } else if (out.fallBackToGaze) {
                 inputArbitrator.clearHand(System.currentTimeMillis())
             }
@@ -1549,14 +1871,38 @@ class MainActivity : AppCompatActivity() {
                     openLauncher(showEnvironments = false)
                 }
             }
+
+            // G-04: Point dwell on launcher icon, OR instant pinch on hovered launcher icon
+            val pinchOpenLauncher = launcherHoverItem != null && out.isPinching && !wasLauncherPinching
+            wasLauncherPinching = launcherVisible && out.isPinching
+            val openIconId = out.openedLauncherIconId ?: if (pinchOpenLauncher) launcherHoverItem?.id else null
+            if (openIconId != null) {
+                launcherOverlay.items.firstOrNull { it.id == openIconId }?.let { item ->
+                    closeLauncher(restoreFocusedPanel = false)
+                    handleLauncherItem(item)
+                }
+            }
+
+            // G-02: Pinch on 3D panel's bottom chrome pill control
+            out.activatedToolbarControlId?.let { token ->
+                val parts = token.split(":")
+                val pid = parts.getOrNull(0)
+                val slot = parts.getOrNull(1)?.toIntOrNull()
+                if (pid != null && slot != null) {
+                    handlePanelChromeSlot(pid, slot)
+                }
+            }
+
             val prevTint = tintedHandlePanelId
             tintedHandlePanelId = if (out.handleTinted) out.grabbedPanelId else null
+            glView.spatialRenderer.tintedHandlePanelId = tintedHandlePanelId
             windowHandleBar.setBackgroundResource(
                 if (out.handleTinted) R.drawable.bg_handle_pill_pinched else R.drawable.bg_handle_pill,
             )
+
+            // G-01 / G-05 / G-06: Handle drag or corner resize in 3D space
             if (out.grabMode == HandGrabMode.HANDLE_MOVE && out.grabbedPanelId != null) {
-                val p = sceneGraph.getPanel(out.grabbedPanelId!!)
-                if (p != null) {
+                sceneGraph.getPanel(out.grabbedPanelId!!)?.let { p ->
                     sceneGraph.movePanel(
                         id = p.id,
                         newAzimuthDeg = p.pose.azimuthDeg + out.moveDeltaAzimuthDeg,
@@ -1566,13 +1912,38 @@ class MainActivity : AppCompatActivity() {
                     syncPanelsToRenderer()
                 }
             } else if (out.grabMode == HandGrabMode.CORNER_RESIZE && out.grabbedPanelId != null) {
-                val p = sceneGraph.getPanel(out.grabbedPanelId!!)
-                if (p != null) {
-                    sceneGraph.resizePanel(p.id, p.widthDeg + out.resizeDeltaWidthDeg)
+                sceneGraph.getPanel(out.grabbedPanelId!!)?.let { p ->
+                    sceneGraph.resizePanelWithAspect(
+                        id = p.id,
+                        newWidthDeg = p.widthDeg + out.resizeDeltaWidthDeg,
+                        newAspectRatio = p.aspectRatio + (out.resizeDeltaWidthDeg / 90f),
+                    )
                     syncPanelsToRenderer()
                 }
             } else if (prevTint != tintedHandlePanelId) {
                 syncPanelsToRenderer()
+            }
+
+            // Air-pinch click & drag directly inside any 3D floating panel's content
+            val pinchingContentNow = out.isPinching && out.grabMode == HandGrabMode.NONE &&
+                glHit?.zone == RayPanelIntersection.PanelHitZone.CONTENT && !launcherVisible
+            if (pinchingContentNow && glHit != null) {
+                val action = if (!wasPinchingContent) {
+                    sceneGraph.focusPanel(glHit.panelId)
+                    liveHostManager.focusedPanelId = glHit.panelId
+                    activeHandContentPanelId = glHit.panelId
+                    MotionEvent.ACTION_DOWN
+                } else {
+                    MotionEvent.ACTION_MOVE
+                }
+                liveHostManager.dispatchTouch(glHit.panelId, action, glHit.u, glHit.v)
+                wasPinchingContent = true
+            } else if (wasPinchingContent) {
+                activeHandContentPanelId?.let { pid ->
+                    liveHostManager.dispatchTouch(pid, MotionEvent.ACTION_UP, glHit?.u ?: 0.5f, glHit?.v ?: 0.5f)
+                }
+                wasPinchingContent = false
+                activeHandContentPanelId = null
             }
         }
     }

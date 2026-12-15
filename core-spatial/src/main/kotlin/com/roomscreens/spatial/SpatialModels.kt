@@ -151,6 +151,13 @@ class TouchLookController(
 }
 
 object RayPanelIntersection {
+    enum class PanelHitZone {
+        CONTENT,
+        CORNER_RESIZE,
+        CHROME_BAR,
+        HANDLE_BAR,
+    }
+
     data class Hit(
         val panelId: String,
         val distance: Float,
@@ -158,11 +165,71 @@ object RayPanelIntersection {
         val v: Float,
     )
 
+    data class PanelChromeHit(
+        val panelId: String,
+        val zone: PanelHitZone,
+        val u: Float,
+        val v: Float,
+        val chromeSlotIndex: Int = -1,
+        val distance: Float,
+    )
+
     /**
      * Intersects a ray from the origin in [rayDir] with [panel] treated as a quad tangent
      * to the viewing sphere at [panel.pose]. Returns UV in [0..1] x [0..1] if hit.
      */
     fun intersect(rayDir: Vec3, panel: PanelRecord): Hit? {
+        val full = intersectExtended(rayDir, panel, maxV = 1.0f) ?: return null
+        return Hit(full.panelId, full.distance, full.u, full.v)
+    }
+
+    /**
+     * Intersects a ray against the full window assembly: content quad, bottom-right resize
+     * corner bracket, attached 6-slot bottom control bar (v in 1.01..1.14), and handle bar
+     * (v in 1.14..1.24).
+     */
+    fun intersectWithChrome(rayDir: Vec3, panel: PanelRecord): PanelChromeHit? {
+        val raw = intersectExtended(rayDir, panel, maxV = 1.24f) ?: return null
+        val u = raw.u
+        val v = raw.v
+        return when {
+            u >= 0.84f && v in 0.84f..1.04f -> PanelChromeHit(
+                panelId = panel.id,
+                zone = PanelHitZone.CORNER_RESIZE,
+                u = u,
+                v = v,
+                distance = raw.distance,
+            )
+            v in 0f..1.0f -> PanelChromeHit(
+                panelId = panel.id,
+                zone = PanelHitZone.CONTENT,
+                u = u,
+                v = v,
+                distance = raw.distance,
+            )
+            v in 1.0f..1.14f && u in 0.14f..0.86f -> {
+                val slot = (((u - 0.14f) / 0.72f) * 6f).toInt().coerceIn(0, 5)
+                PanelChromeHit(
+                    panelId = panel.id,
+                    zone = PanelHitZone.CHROME_BAR,
+                    u = u,
+                    v = v,
+                    chromeSlotIndex = slot,
+                    distance = raw.distance,
+                )
+            }
+            v in 1.14f..1.24f && u in 0.24f..0.76f -> PanelChromeHit(
+                panelId = panel.id,
+                zone = PanelHitZone.HANDLE_BAR,
+                u = u,
+                v = v,
+                distance = raw.distance,
+            )
+            else -> null
+        }
+    }
+
+    private fun intersectExtended(rayDir: Vec3, panel: PanelRecord, maxV: Float): Hit? {
         val dir = rayDir.normalized()
         val center = panel.pose.toCartesian()
         // Panel faces the origin: normal points from panel center toward origin.
@@ -175,7 +242,6 @@ object RayPanelIntersection {
         val hitPoint = dir * t
         val rel = hitPoint - center
 
-        // Local right and up axes on the tangent plane
         val worldUp = Vec3(0f, 1f, 0f)
         val right = normal.cross(worldUp).let {
             if (it.length() < 1e-4f) Vec3(1f, 0f, 0f) else it.normalized()
@@ -187,10 +253,11 @@ object RayPanelIntersection {
         val localX = rel.dot(right)
         val localY = rel.dot(up)
 
-        if (kotlin.math.abs(localX) > halfW || kotlin.math.abs(localY) > halfH) return null
-        val u = (localX + halfW) / (2f * halfW)
+        if (kotlin.math.abs(localX) > halfW) return null
+        val u = ((localX + halfW) / (2f * halfW)).coerceIn(0f, 1f)
         val v = 1f - (localY + halfH) / (2f * halfH)
-        return Hit(panel.id, t, u.coerceIn(0f, 1f), v.coerceIn(0f, 1f))
+        if (v < 0f || v > maxV) return null
+        return Hit(panel.id, t, u, v)
     }
 
     fun screenNdcToRay(

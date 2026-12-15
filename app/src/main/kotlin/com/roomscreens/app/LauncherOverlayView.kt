@@ -41,6 +41,8 @@ class LauncherOverlayView @JvmOverloads constructor(
     private var currentPage = 0
     private var listMode = false
     private var environmentsMode = false
+    private var hoveredItemId: String? = null
+    private val renderedTileCircles = LinkedHashMap<LauncherItem, ImageButton>()
     private lateinit var rowsContainer: LinearLayout
     private lateinit var dotsContainer: LinearLayout
     private lateinit var btnListMode: ImageButton
@@ -84,6 +86,33 @@ class LauncherOverlayView @JvmOverloads constructor(
         environmentsMode = show
         currentPage = 0
         renderGrid()
+    }
+
+    fun hitTestItemAtScreenPoint(screenX: Float, screenY: Float): LauncherItem? {
+        if (visibility != View.VISIBLE || environmentsMode) return null
+        val loc = IntArray(2)
+        for ((item, circle) in renderedTileCircles) {
+            if (!circle.isShown) continue
+            circle.getLocationOnScreen(loc)
+            val l = loc[0].toFloat() - context.dpF(8)
+            val t = loc[1].toFloat() - context.dpF(8)
+            val r = loc[0].toFloat() + circle.width + context.dpF(8)
+            val b = loc[1].toFloat() + circle.height + context.dpF(24)
+            if (screenX in l..r && screenY in t..b) {
+                return item
+            }
+        }
+        return null
+    }
+
+    fun setHoveredItemId(id: String?) {
+        if (hoveredItemId == id) return
+        hoveredItemId = id
+        for ((item, circle) in renderedTileCircles) {
+            val active = item.id == id
+            circle.setBackgroundResource(if (active) R.drawable.bg_circle_active else R.drawable.bg_circle_glass)
+            circle.setColorFilter(if (active) Color.rgb(24, 24, 28) else Color.WHITE)
+        }
     }
 
     private fun wrapParams(): LayoutParams =
@@ -174,6 +203,7 @@ class LauncherOverlayView @JvmOverloads constructor(
         updateTopToggleHighlights()
         updatePageDots()
         rowsContainer.removeAllViews()
+        renderedTileCircles.clear()
 
         if (environmentsMode) {
             val allScenes = EnvironmentScene.entries
@@ -242,7 +272,7 @@ class LauncherOverlayView @JvmOverloads constructor(
             }
             for (item in chunk) {
                 row.addView(
-                    buildCircularTile(item.iconRes, item.label) {
+                    buildCircularTile(item.iconRes, item.label, item = item) {
                         onItemSelected?.invoke(item)
                     },
                     wrapParams(),
@@ -252,7 +282,13 @@ class LauncherOverlayView @JvmOverloads constructor(
         }
     }
 
-    private fun buildCircularTile(@DrawableRes iconRes: Int, label: String, onClick: () -> Unit): LinearLayout {
+    private fun buildCircularTile(
+        @DrawableRes iconRes: Int,
+        label: String,
+        item: LauncherItem? = null,
+        onClick: () -> Unit,
+    ): LinearLayout {
+        val active = item != null && item.id == hoveredItemId
         val tile = LinearLayout(context).apply {
             orientation = VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -261,12 +297,15 @@ class LauncherOverlayView @JvmOverloads constructor(
         }
         val circle = ImageButton(context).apply {
             setImageResource(iconRes)
-            setColorFilter(Color.WHITE)
+            setColorFilter(if (active) Color.rgb(24, 24, 28) else Color.WHITE)
             scaleType = ImageView.ScaleType.FIT_CENTER
             setPadding(context.dp(14), context.dp(14), context.dp(14), context.dp(14))
-            setBackgroundResource(R.drawable.bg_circle_glass)
+            setBackgroundResource(if (active) R.drawable.bg_circle_active else R.drawable.bg_circle_glass)
             contentDescription = label
             setOnClickListener { onClick() }
+        }
+        if (item != null) {
+            renderedTileCircles[item] = circle
         }
         val lbl = TextView(context).apply {
             text = label

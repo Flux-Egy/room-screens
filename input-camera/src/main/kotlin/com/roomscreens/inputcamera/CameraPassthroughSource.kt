@@ -234,8 +234,16 @@ class CameraPassthroughSource(
 
                     provider.unbindAll()
                     if (frameAnalyzer != null) {
+                        val analysisResSelector = ResolutionSelector.Builder()
+                            .setResolutionStrategy(
+                                ResolutionStrategy(
+                                    Size(480, 360),
+                                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                                ),
+                            )
+                            .build()
                         val analysis = ImageAnalysis.Builder()
-                            .setResolutionSelector(resolutionSelector)
+                            .setResolutionSelector(analysisResSelector)
                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                             .setImageQueueDepth(1)
                             .build()

@@ -241,6 +241,18 @@ class SceneGraph(
         return updated
     }
 
+    fun resizePanelWithAspect(id: String, newWidthDeg: Float, newAspectRatio: Float? = null): PanelRecord? {
+        val idx = panels.indexOfFirst { it.id == id }
+        if (idx < 0) return null
+        val cur = panels[idx]
+        val updated = cur.copy(
+            widthDeg = SpatialConstants.clampWidthDeg(newWidthDeg),
+            aspectRatio = (newAspectRatio ?: cur.aspectRatio).coerceIn(0.45f, 2.4f),
+        )
+        panels[idx] = updated
+        return updated
+    }
+
     fun updatePanelState(
         id: String,
         isPlaying: Boolean? = null,

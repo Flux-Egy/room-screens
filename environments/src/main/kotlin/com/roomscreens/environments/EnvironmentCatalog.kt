@@ -47,11 +47,11 @@ enum class EnvironmentScene(
  */
 object ProceduralPanoramaGenerator {
 
-    fun generate(scene: EnvironmentScene, width: Int = 512, height: Int = 256): Bitmap {
+    fun generate(scene: EnvironmentScene, width: Int = 1024, height: Int = 512): Bitmap {
         val pixels = IntArray(width * height)
         val rng = Random(scene.ordinal * 9973 + 17)
         val starCoords = if (scene == EnvironmentScene.STARRY_NIGHT || scene == EnvironmentScene.NIGHT_FOREST_CAMPFIRE) {
-            List(180) { Pair(rng.nextInt(width), rng.nextInt(height / 2)) }
+            List(320) { Triple(rng.nextInt(width), rng.nextInt((height * 0.56f).toInt()), rng.nextInt(180, 255)) }
         } else {
             emptyList()
         }
@@ -61,14 +61,17 @@ object ProceduralPanoramaGenerator {
             for (x in 0 until width) {
                 val u = x.toFloat() / width.toFloat()
                 val theta = 2.0 * PI * u
-                val ridge = (0.04 * sin(theta * 3.0) + 0.025 * cos(theta * 5.0 + 1.1)).toFloat()
+                val ridge = (0.045 * sin(theta * 3.0) + 0.025 * cos(theta * 5.0 + 1.1) + 0.012 * sin(theta * 9.0 - 0.5)).toFloat()
                 val horizon = 0.52f + ridge
                 pixels[y * width + x] = sampleSceneColor(scene, u, v, horizon, theta)
             }
         }
 
-        for ((sx, sy) in starCoords) {
-            pixels[sy * width + sx] = Color.rgb(245, 248, 255)
+        for ((sx, sy, bri) in starCoords) {
+            pixels[sy * width + sx] = Color.rgb(bri, bri, 255)
+            if (bri > 235 && sx + 1 < width) {
+                pixels[sy * width + (sx + 1)] = Color.rgb(200, 210, 240)
+            }
         }
 
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
