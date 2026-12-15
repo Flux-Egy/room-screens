@@ -35,6 +35,7 @@ class SpatialRenderer(
 
     @Volatile var directCameraSurfaceActive: Boolean = false
     @Volatile var suppressPanelsForLauncher: Boolean = false
+    @Volatile var suppressPanelsForFocusedOverlay: Boolean = false
     @Volatile var cameraBackgroundEnabled: Boolean = false
     @Volatile var panoramaBackgroundEnabled: Boolean = false
     @Volatile var stereoEnabled: Boolean = false
@@ -130,7 +131,7 @@ class SpatialRenderer(
     }
 
     fun hitTestScreenTap(xPx: Float, yPx: Float): RayPanelIntersection.Hit? {
-        if (suppressPanelsForLauncher || viewportWidth <= 0 || viewportHeight <= 0) return null
+        if (suppressPanelsForLauncher || suppressPanelsForFocusedOverlay || viewportWidth <= 0 || viewportHeight <= 0) return null
         val ndcX = (2f * xPx / viewportWidth) - 1f
         val ndcY = 1f - (2f * yPx / viewportHeight)
         val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
@@ -281,7 +282,7 @@ class SpatialRenderer(
         )
         Matrix.multiplyMM(vpMatrix, 0, projectionMatrix, 0, viewMatrix, 0)
 
-        if (!suppressPanelsForLauncher) {
+        if (!suppressPanelsForLauncher && !suppressPanelsForFocusedOverlay) {
             for (panel in activePanels.sortedBy { it.zOrder }) {
                 drawPanel(panel)
             }

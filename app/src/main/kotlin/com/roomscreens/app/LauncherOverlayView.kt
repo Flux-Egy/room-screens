@@ -6,8 +6,6 @@ import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
-import android.widget.GridLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -24,10 +22,10 @@ data class LauncherItem(
 
 /**
  * Spatial Home Launcher floating over the camera view on one unified 4dp/8dp grid:
- *  - Top 48dp frosted pill with 40dp vector toggles (List, Environments, Grid)
- *  - Page tiles using 64dp circular glass icons (28dp vector artwork) and 16sp Modern Standard Arabic labels
- *  - Inline circular Environments picker
- *  - Bottom action pills in MSA RTL: "رتّب أمامي" and "خروج" (minimum 48dp height, generous width)
+ *  - Top 48dp frosted pill with 40dp vector toggles (Grid, Environments, List)
+ *  - Deterministic RTL row layout (no GridLayout wrap_content clipping bugs)
+ *  - 56dp circular glass icons (28dp vector artwork) and 16sp Modern Standard Arabic labels
+ *  - Bottom action pills in MSA RTL: "رتّب أمامي" and "خروج"
  */
 class LauncherOverlayView @JvmOverloads constructor(
     context: Context,
@@ -43,7 +41,7 @@ class LauncherOverlayView @JvmOverloads constructor(
     private var currentPage = 0
     private var listMode = false
     private var environmentsMode = false
-    private lateinit var gridContainer: GridLayout
+    private lateinit var rowsContainer: LinearLayout
     private lateinit var dotsContainer: LinearLayout
     private lateinit var btnListMode: ImageButton
     private lateinit var btnEnvMode: ImageButton
@@ -63,8 +61,8 @@ class LauncherOverlayView @JvmOverloads constructor(
         LauncherItem("game_island", "الجزيرة", R.drawable.ic_castle, 1),
         LauncherItem("remote_pc", "شاشة الحاسوب", R.drawable.ic_desktop, 1),
         LauncherItem("mirror_screen", "مشاركة الشاشة", R.drawable.ic_screen_share, 1),
-        LauncherItem("roblox_web", "بوابة الألعاب الأولى", R.drawable.ic_gamepad, 1),
-        LauncherItem("crazygames_web", "بوابة الألعاب الثانية", R.drawable.ic_gamepad_alt, 1),
+        LauncherItem("roblox_web", "بوابة الألعاب ١", R.drawable.ic_gamepad, 1),
+        LauncherItem("crazygames_web", "بوابة الألعاب ٢", R.drawable.ic_gamepad_alt, 1),
     )
 
     init {
@@ -72,7 +70,7 @@ class LauncherOverlayView @JvmOverloads constructor(
         gravity = Gravity.CENTER_HORIZONTAL
         layoutDirection = LAYOUT_DIRECTION_RTL
         setBackgroundColor(Color.TRANSPARENT)
-        setPadding(context.dp(16), context.dp(12), context.dp(16), context.dp(12))
+        setPadding(context.dp(16), context.dp(8), context.dp(16), context.dp(8))
         buildChrome()
         renderGrid()
     }
@@ -88,10 +86,16 @@ class LauncherOverlayView @JvmOverloads constructor(
         renderGrid()
     }
 
+    private fun wrapParams(): LayoutParams =
+        LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+
     private fun buildChrome() {
         val topPill = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = LAYOUT_DIRECTION_RTL
             setBackgroundResource(R.drawable.bg_frosted_pill)
             setPadding(context.dp(8), context.dp(4), context.dp(8), context.dp(4))
         }
@@ -113,29 +117,35 @@ class LauncherOverlayView @JvmOverloads constructor(
         topPill.addView(btnAppsMode)
         topPill.addView(btnEnvMode)
         topPill.addView(btnListMode)
-        addView(topPill, LayoutParams(LayoutParams.WRAP_CONTENT, context.dp(48)))
+        addView(
+            topPill,
+            LayoutParams(LayoutParams.WRAP_CONTENT, context.dp(48)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = context.dp(8)
+            },
+        )
 
         val midRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
             layoutDirection = LAYOUT_DIRECTION_LTR
-            setPadding(0, context.dp(12), 0, context.dp(8))
         }
         midRow.addView(makePageChevron(R.drawable.ic_chevron_left, "الصفحة السابقة") { switchPage(-1) })
-        gridContainer = GridLayout(context).apply {
-            layoutDirection = LAYOUT_DIRECTION_RTL
+        rowsContainer = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
         }
-        midRow.addView(gridContainer)
+        midRow.addView(rowsContainer, wrapParams())
         midRow.addView(makePageChevron(R.drawable.ic_chevron_right, "الصفحة التالية") { switchPage(1) })
-        addView(midRow)
+        addView(midRow, wrapParams())
 
         dotsContainer = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
             layoutDirection = LAYOUT_DIRECTION_LTR
-            setPadding(0, 0, 0, context.dp(10))
+            setPadding(0, context.dp(6), 0, context.dp(8))
         }
-        addView(dotsContainer)
+        addView(dotsContainer, wrapParams())
 
         val bottomRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -157,37 +167,45 @@ class LauncherOverlayView @JvmOverloads constructor(
         }
         bottomRow.addView(arrangeBtn, btnLp)
         bottomRow.addView(exitBtn, btnLp)
-        addView(bottomRow)
+        addView(bottomRow, wrapParams())
     }
 
     private fun renderGrid() {
         updateTopToggleHighlights()
         updatePageDots()
-        gridContainer.removeAllViews()
+        rowsContainer.removeAllViews()
 
         if (environmentsMode) {
             val allScenes = EnvironmentScene.entries
             val pageScenes = if (currentPage == 0) allScenes.take(6) else allScenes.drop(6)
-            gridContainer.columnCount = 3
-            for (scene in pageScenes) {
-                addCircularTile(environmentIcon(scene), scene.arabicLabel) {
-                    onEnvironmentSelected?.invoke(scene) ?: onOpenEnvironments?.invoke()
+            for (chunk in pageScenes.chunked(3)) {
+                val row = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER
+                    layoutDirection = LAYOUT_DIRECTION_RTL
                 }
+                for (scene in chunk) {
+                    row.addView(
+                        buildCircularTile(environmentIcon(scene), scene.arabicLabel) {
+                            onEnvironmentSelected?.invoke(scene) ?: onOpenEnvironments?.invoke()
+                        },
+                        wrapParams(),
+                    )
+                }
+                rowsContainer.addView(row, wrapParams())
             }
             return
         }
 
         val pageItems = items.filter { it.page == currentPage }
-        gridContainer.columnCount = if (listMode) 1 else 4
-
-        for (item in pageItems) {
-            if (listMode) {
+        if (listMode) {
+            for (item in pageItems) {
                 val row = LinearLayout(context).apply {
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     layoutDirection = LAYOUT_DIRECTION_RTL
                     setBackgroundResource(R.drawable.bg_frosted_pill)
-                    setPadding(context.dp(16), context.dp(8), context.dp(16), context.dp(8))
+                    setPadding(context.dp(16), context.dp(6), context.dp(16), context.dp(6))
                     isClickable = true
                     isFocusable = true
                     setOnClickListener { onItemSelected?.invoke(item) }
@@ -203,34 +221,49 @@ class LauncherOverlayView @JvmOverloads constructor(
                     textSize = 16f
                     setPadding(context.dp(12), 0, context.dp(12), 0)
                 }
-                row.addView(icon, LayoutParams(context.dp(24), context.dp(24)))
-                row.addView(lbl, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-                val glp = GridLayout.LayoutParams().apply {
-                    setMargins(context.dp(6), context.dp(4), context.dp(6), context.dp(4))
-                    width = context.dp(280)
-                    height = context.dp(48)
-                }
-                gridContainer.addView(row, glp)
-            } else {
-                addCircularTile(item.iconRes, item.label) {
-                    onItemSelected?.invoke(item)
-                }
+                row.addView(icon, LayoutParams(context.dp(22), context.dp(22)))
+                row.addView(lbl, wrapParams())
+                rowsContainer.addView(
+                    row,
+                    LayoutParams(context.dp(300), context.dp(44)).apply {
+                        setMargins(0, context.dp(3), 0, context.dp(3))
+                        gravity = Gravity.CENTER_HORIZONTAL
+                    },
+                )
             }
+            return
+        }
+
+        for (chunk in pageItems.chunked(4)) {
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER
+                layoutDirection = LAYOUT_DIRECTION_RTL
+            }
+            for (item in chunk) {
+                row.addView(
+                    buildCircularTile(item.iconRes, item.label) {
+                        onItemSelected?.invoke(item)
+                    },
+                    wrapParams(),
+                )
+            }
+            rowsContainer.addView(row, wrapParams())
         }
     }
 
-    private fun addCircularTile(@DrawableRes iconRes: Int, label: String, onClick: () -> Unit) {
+    private fun buildCircularTile(@DrawableRes iconRes: Int, label: String, onClick: () -> Unit): LinearLayout {
         val tile = LinearLayout(context).apply {
             orientation = VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(context.dp(4), context.dp(4), context.dp(4), context.dp(4))
+            setPadding(context.dp(8), context.dp(4), context.dp(8), context.dp(6))
             setOnClickListener { onClick() }
         }
         val circle = ImageButton(context).apply {
             setImageResource(iconRes)
             setColorFilter(Color.WHITE)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(context.dp(18), context.dp(18), context.dp(18), context.dp(18))
+            setPadding(context.dp(14), context.dp(14), context.dp(14), context.dp(14))
             setBackgroundResource(R.drawable.bg_circle_glass)
             contentDescription = label
             setOnClickListener { onClick() }
@@ -240,15 +273,12 @@ class LauncherOverlayView @JvmOverloads constructor(
             setTextColor(Color.WHITE)
             textSize = 16f
             gravity = Gravity.CENTER
-            maxLines = 2
-            setPadding(0, context.dp(6), 0, 0)
+            maxLines = 1
+            setPadding(0, context.dp(4), 0, 0)
         }
-        tile.addView(circle, LayoutParams(context.dp(64), context.dp(64)))
-        tile.addView(lbl, LayoutParams(context.dp(112), LayoutParams.WRAP_CONTENT))
-        val glp = GridLayout.LayoutParams().apply {
-            setMargins(context.dp(6), context.dp(4), context.dp(6), context.dp(6))
-        }
-        gridContainer.addView(tile, glp)
+        tile.addView(circle, LayoutParams(context.dp(56), context.dp(56)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        tile.addView(lbl, LayoutParams(context.dp(124), LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        return tile
     }
 
     private fun makeActionPillButton(
@@ -260,7 +290,7 @@ class LauncherOverlayView @JvmOverloads constructor(
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
             layoutDirection = LAYOUT_DIRECTION_RTL
-            minimumWidth = context.dp(152)
+            minimumWidth = context.dp(148)
             setBackgroundResource(R.drawable.bg_frosted_pill)
             setPadding(context.dp(18), context.dp(8), context.dp(18), context.dp(8))
             isClickable = true
@@ -279,7 +309,7 @@ class LauncherOverlayView @JvmOverloads constructor(
             setPadding(context.dp(8), 0, context.dp(8), 0)
         }
         pill.addView(icon, LayoutParams(context.dp(20), context.dp(20)))
-        pill.addView(lbl, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        pill.addView(lbl, wrapParams())
         return pill
     }
 

@@ -390,7 +390,7 @@ class ViewerSetupWizardActivity : AppCompatActivity() {
                 this.text = text
                 setTextColor(Color.rgb(220, 232, 245))
                 textSize = 14f
-                setPadding(0, dp(6), 0, dp(10))
+                setPadding(0, dp(4), 0, dp(6))
             },
         )
     }
@@ -400,15 +400,16 @@ class ViewerSetupWizardActivity : AppCompatActivity() {
             this.hint = hint
             setText(initial)
             textSize = 14f
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
             setTextColor(Color.WHITE)
             setHintTextColor(Color.rgb(160, 175, 190))
             setBackgroundResource(R.drawable.bg_frosted_panel)
-            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setPadding(dp(16), dp(8), dp(16), dp(8))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply {
-                setMargins(0, dp(6), 0, dp(6))
+                setMargins(0, dp(3), 0, dp(3))
             }
         }
         stepContainer.addView(et)

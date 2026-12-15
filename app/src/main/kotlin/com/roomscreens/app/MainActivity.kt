@@ -164,6 +164,7 @@ class MainActivity : AppCompatActivity() {
     private var activeViewerProfile: ViewerProfile = ViewerProfile.NEUTRAL_UNCALIBRATED
     private var activeOverlayPanelId: String? = null
     private var debugOverlaysEnabled: Boolean = false
+    private var initialPoseCentered: Boolean = false
     private var panelSeq = 1
     private var lastThermalPollMs = 0L
     private var dwellPulseUntilMs = 0L
@@ -325,7 +326,11 @@ class MainActivity : AppCompatActivity() {
                 "environments" -> openLauncher(showEnvironments = true)
                 "web_panel" -> {
                     closeLauncher(restoreFocusedPanel = false)
-                    spawnOrFocusWebPanel("yt", "متصفح الويب", "about:blank", widthDeg = 60f)
+                    val html = "data:text/html;charset=utf-8," + Uri.encode(
+                        "<!doctype html><html dir='rtl' lang='ar'><body style='margin:0;background:#16161a;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center'><div><h1 style='font-size:28px;margin-bottom:12px'>متصفح شاشات الغرفة</h1><p style='font-size:18px;color:#cfd4dc'>أدخل عنوان أي موقع في الشريط أدناه لعرضه مباشرة داخل هذه اللوحة العائمة.</p></div></body></html>",
+                    )
+                    spawnOrFocusWebPanel("yt", "متصفح الويب", html, widthDeg = 60f)
+                    webUrlInput.setText("https://example.org")
                 }
                 "game_cubes" -> {
                     closeLauncher(restoreFocusedPanel = false)
@@ -339,6 +344,7 @@ class MainActivity : AppCompatActivity() {
                     closeLauncher(restoreFocusedPanel = false)
                     openOwnGamePanel("game-backrooms", "الغرف الخلفية", PanelContentType.GAME_BACKROOMS)
                 }
+                "capability" -> uiHandler.postDelayed({ capabilityButton.performClick() }, 1800L)
                 "debug_on" -> setDebugOverlaysEnabled(true)
                 "debug_off" -> setDebugOverlaysEnabled(false)
             }
@@ -361,6 +367,14 @@ class MainActivity : AppCompatActivity() {
         glView.onResume()
         hasRotationSensor = headPoseSensor.start { pose ->
             glView.spatialRenderer.sensorHeadPose = pose
+            if (!initialPoseCentered) {
+                initialPoseCentered = true
+                runOnUiThread {
+                    headPoseSensor.recenterZero()
+                    sceneGraph.recenter(glView.spatialRenderer.effectiveHeadPose())
+                    syncPanelsToRenderer()
+                }
+            }
         }
         if (!hasRotationSensor) {
             showStatusNotice(getString(R.string.no_rotation_sensor_banner))
@@ -461,6 +475,7 @@ class MainActivity : AppCompatActivity() {
                 } else if (focusedPanelContainer.visibility == View.VISIBLE) {
                     animateGlassHide(focusedPanelContainer)
                     activeOverlayPanelId = null
+                    glView.spatialRenderer.suppressPanelsForFocusedOverlay = false
                 }
             }
             GamepadAction.DPAD_LEFT -> if (activeOverlayPanelId == "game-backrooms") backroomsGame.move(-1, 0) else glView.spatialRenderer.touchLook.onDrag(40f, 0f)
@@ -518,6 +533,7 @@ class MainActivity : AppCompatActivity() {
     private fun openLauncher(showEnvironments: Boolean) {
         // Suppress panel rendering & focused content while launcher tiles are open (Fix 2)
         glView.spatialRenderer.suppressPanelsForLauncher = true
+        glView.spatialRenderer.suppressPanelsForFocusedOverlay = false
         focusedPanelContainer.animate().cancel()
         focusedPanelContainer.visibility = View.GONE
         onScreenKeyboard.visibility = View.GONE
@@ -529,7 +545,9 @@ class MainActivity : AppCompatActivity() {
     private fun closeLauncher(restoreFocusedPanel: Boolean = true) {
         animateGlassHide(launcherOverlay)
         glView.spatialRenderer.suppressPanelsForLauncher = false
-        if (restoreFocusedPanel && activeOverlayPanelId != null) {
+        val restore = restoreFocusedPanel && activeOverlayPanelId != null
+        glView.spatialRenderer.suppressPanelsForFocusedOverlay = restore
+        if (restore) {
             animateGlassShow(focusedPanelContainer)
         }
     }
@@ -901,9 +919,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun formatSpeedArabic(speed: Float): String = when {
-        speed < 1.25f -> "١×"
-        speed < 1.75f -> "١٫٥×"
-        else -> "٢×"
+        speed < 1.25f -> "1×"
+        speed < 1.75f -> "1.5×"
+        else -> "2×"
     }
 
     private fun wirePanelChrome() {
@@ -1148,6 +1166,8 @@ class MainActivity : AppCompatActivity() {
         focusedPanelTitle.text = p.title
         sharedScreenBadge.visibility = if (p.isSharedScreen) View.VISIBLE else View.GONE
         panelNoticeBar.visibility = View.GONE
+        glView.spatialRenderer.suppressPanelsForFocusedOverlay = true
+        edgeMarkersText.visibility = View.GONE
         updatePlayPauseIcon(p.isPlaying)
         animateGlassShow(focusedPanelContainer)
     }
@@ -1216,6 +1236,7 @@ class MainActivity : AppCompatActivity() {
         glView.spatialRenderer.removePanelTexture(panelId)
         if (activeOverlayPanelId == panelId) {
             activeOverlayPanelId = null
+            glView.spatialRenderer.suppressPanelsForFocusedOverlay = false
             focusedPanelContentSlot.removeAllViews()
             animateGlassHide(focusedPanelContainer)
             onScreenKeyboard.visibility = View.GONE
@@ -1265,7 +1286,8 @@ class MainActivity : AppCompatActivity() {
         val launcherVisible = launcherOverlay.visibility == View.VISIBLE
         glView.spatialRenderer.showCentreCursor = arb.showCentreCursor
 
-        if (!launcherVisible) {
+        val overlayOpen = launcherVisible || focusedPanelContainer.visibility == View.VISIBLE
+        if (!overlayOpen) {
             val hit = sceneGraph.hitTestRay(pose.forwardRay())
             val dwell = dwellStateMachine.update(hit?.panelId, pose, now)
             glView.spatialRenderer.highlightedPanelId = dwell.highlightedTargetId
@@ -1322,7 +1344,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val markers = if (launcherVisible) emptyList() else sceneGraph.computeOffscreenMarkers(pose)
+        val markers = if (overlayOpen) emptyList() else sceneGraph.computeOffscreenMarkers(pose)
         if (markers.isEmpty()) {
             edgeMarkersText.visibility = View.GONE
         } else {
