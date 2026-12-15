@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build-and-test:
-    name: Build debug APK, unit tests, lint, and harnesses
+    name: Build debug APK, unit tests, lint, guards, and harnesses
     runs-on: ubuntu-latest
 
     steps:
@@ -43,32 +43,32 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Assemble debug APK
+        id: assemble
         run: ./gradlew --no-daemon clean assembleDebug
 
       - name: Run JVM unit tests
+        id: unit_tests
         run: ./gradlew --no-daemon test
 
       - name: Run Android Lint
+        id: lint
         run: ./gradlew --no-daemon lint
 
-      - name: Run string guard and offline harnesses
+      - name: Run string, emoji, CC0 asset guards and offline harnesses
+        id: harnesses
         run: |
           mkdir -p build/harness-output
-          python3 tools/strings_guard.py --output build/harness-output/strings_guard.txt
-          python3 tools/frame_diff.py --self-test --output build/harness-output/frame_diff_selftest.json
-          if [ -f tools/pose_replay.py ]; then
-            python3 tools/pose_replay.py --output build/harness-output/pose_replay.json
-          fi
-          if [ -f tools/gesture_replay.py ]; then
-            python3 tools/gesture_replay.py --output build/harness-output/gesture_replay.json
-          fi
-          if [ -f tools/thermal_log.py ]; then
-            python3 tools/thermal_log.py --self-test --output build/harness-output/thermal_selftest.csv
-          fi
-          if [ -f tools/pc-host/pc_host.py ]; then
-            python3 tools/pc-host/pc_host.py --self-test > build/harness-output/pc_host_selftest.json
-          fi
-          python3 tools/gate_report.py --output build/harness-output/GATES.generated.md --verify-against docs/GATES.md
+          STATUS=0
+          python3 tools/strings_guard.py --output build/harness-output/strings_guard.txt || STATUS=1
+          python3 tools/emoji_guard.py --output build/harness-output/emoji_guard.txt || STATUS=1
+          python3 tools/assets_guard.py --output build/harness-output/assets_guard.txt || STATUS=1
+          python3 tools/frame_diff.py --self-test --output build/harness-output/frame_diff_selftest.json || STATUS=1
+          python3 tools/pose_replay.py --output build/harness-output/pose_replay.json || STATUS=1
+          python3 tools/gesture_replay.py --output build/harness-output/gesture_replay.json || STATUS=1
+          python3 tools/thermal_log.py --self-test --output build/harness-output/thermal_selftest.csv || STATUS=1
+          python3 tools/pc-host/pc_host.py --self-test > build/harness-output/pc_host_selftest.json || STATUS=1
+          python3 tools/gate_report.py --output build/harness-output/GATES.generated.md --verify-against docs/GATES.md || STATUS=1
+          exit "$STATUS"
 
       - name: Upload app-debug-apk artifact
         uses: actions/upload-artifact@v4
@@ -106,4 +106,68 @@ jobs:
           name: room-screens-harness-output-${{ steps.meta.outputs.sha7 }}-${{ github.run_number }}
           path: build/harness-output/**
           retention-days: 30
-          if-no-files-found: error
+          if-no-files-found: warn
+
+      - name: Publish GitHub Step Summary
+        if: always()
+        env:
+          SHA7: ${{ steps.meta.outputs.sha7 }}
+          RUN_NUM: ${{ github.run_number }}
+          ASSEMBLE_OUTCOME: ${{ steps.assemble.outcome }}
+          TEST_OUTCOME: ${{ steps.unit_tests.outcome }}
+          LINT_OUTCOME: ${{ steps.lint.outcome }}
+          HARNESS_OUTCOME: ${{ steps.harnesses.outcome }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import os, pathlib, xml.etree.ElementTree as ET
+
+          sha7 = os.environ["SHA7"]
+          run_num = os.environ["RUN_NUM"]
+          apk = pathlib.Path("app/build/outputs/apk/debug/app-debug.apk")
+          apk_str = f"{apk.stat().st_size / (1024 * 1024):.2f} MB" if apk.exists() else "not built"
+
+          tests_total = tests_fail = tests_err = tests_skip = 0
+          for xml_path in sorted(pathlib.Path(".").glob("**/build/test-results/**/*.xml")):
+              try:
+                  root = ET.parse(xml_path).getroot()
+                  if root.tag == "testsuite":
+                      tests_total += int(root.attrib.get("tests", 0))
+                      tests_fail += int(root.attrib.get("failures", 0))
+                      tests_err += int(root.attrib.get("errors", 0))
+                      tests_skip += int(root.attrib.get("skipped", 0))
+              except Exception:
+                  pass
+
+          lint_errors = lint_warnings = 0
+          for xml_path in sorted(pathlib.Path(".").glob("**/build/reports/lint-results*.xml")):
+              try:
+                  root = ET.parse(xml_path).getroot()
+                  for issue in root.findall("issue"):
+                      sev = issue.attrib.get("severity", "")
+                      if sev in ("Error", "Fatal"):
+                          lint_errors += 1
+                      elif sev == "Warning":
+                          lint_warnings += 1
+              except Exception:
+                  pass
+
+          print(f"## Room Screens CI Summary (`{sha7}`, run #{run_num})")
+          print()
+          print("| Check | Status | Details |")
+          print("| --- | --- | --- |")
+          print(f"| Assemble Debug APK | `{os.environ['ASSEMBLE_OUTCOME']}` | `app-debug.apk` ({apk_str}) |")
+          print(f"| JVM Unit Tests | `{os.environ['TEST_OUTCOME']}` | {tests_total} total, {tests_fail} failed, {tests_err} errors, {tests_skip} skipped |")
+          print(f"| Android Lint | `{os.environ['LINT_OUTCOME']}` | {lint_errors} errors, {lint_warnings} warnings |")
+          print(f"| Guards & Offline Harnesses | `{os.environ['HARNESS_OUTCOME']}` | strings, emoji, CC0 assets, pose/gesture replay, gates |")
+          print()
+          print("### Uploaded Artifacts")
+          print(f"- `room-screens-app-debug-apk-{sha7}-{run_num}`")
+          print(f"- `room-screens-test-reports-{sha7}-{run_num}`")
+          print(f"- `room-screens-lint-reports-{sha7}-{run_num}`")
+          print(f"- `room-screens-harness-output-{sha7}-{run_num}`")
+          print()
+          for name in ("strings_guard.txt", "emoji_guard.txt", "assets_guard.txt"):
+              p = pathlib.Path("build/harness-output") / name
+              if p.exists():
+                  print(f"<details><summary>{name}</summary>\n\n```text\n{p.read_text(encoding='utf-8').strip()}\n```\n</details>\n")
+          PY
