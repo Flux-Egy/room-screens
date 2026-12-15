@@ -435,7 +435,8 @@ class MainActivity : AppCompatActivity() {
                     spawnLiveWebWindow(
                         id = "yt",
                         title = "متصفح شاشات الغرفة",
-                        url = buildArabicShowcaseHtml("متصفح شاشات الغرفة", "تصفح النوافذ العائمة بجانب بعضها مع التمرير والتكبير والتقويس الفوري.", "#1E88E5"),
+                        url = "https://roomscreens.local/browser",
+                        rawHtml = buildArabicShowcaseHtml("متصفح شاشات الغرفة", "تصفح النوافذ العائمة بجانب بعضها مع التمرير والتكبير والتقويس الفوري.", "#1E88E5"),
                         widthDeg = 52f,
                         aspectRatio = 16f / 10f,
                         openInlineOverlay = true,
@@ -464,10 +465,11 @@ class MainActivity : AppCompatActivity() {
         spawnLiveWebWindow(
             id = "quest-video",
             title = "مقاطع الفيديو",
-            url = buildArabicVideoShowcaseHtml(),
-            widthDeg = 38f,
+            url = "https://roomscreens.local/video",
+            rawHtml = buildArabicVideoShowcaseHtml(),
+            widthDeg = 32f,
             aspectRatio = 0.85f,
-            azimuthOffset = -44f,
+            azimuthOffset = -35f,
             elevationDeg = pose.pitchDeg,
             openInlineOverlay = false,
         )
@@ -475,12 +477,13 @@ class MainActivity : AppCompatActivity() {
         spawnLiveWebWindow(
             id = "quest-browser",
             title = "متصفح الويب",
-            url = buildArabicShowcaseHtml(
+            url = "https://roomscreens.local/browser",
+            rawHtml = buildArabicShowcaseHtml(
                 "متصفح شاشات الغرفة",
                 "نوافذ ثلاثية الأبعاد متزامنة • حرّك الشريط السفلي أو اسحب الزاوية للتكبير.",
                 "#1E88E5",
             ),
-            widthDeg = 42f,
+            widthDeg = 34f,
             aspectRatio = 0.90f,
             azimuthOffset = 0f,
             elevationDeg = pose.pitchDeg,
@@ -492,7 +495,9 @@ class MainActivity : AppCompatActivity() {
             title = "مكعبات",
             type = PanelContentType.GAME_CUBES,
             inWorld3D = true,
-            azimuthOffset = 44f,
+            azimuthOffset = 35f,
+            widthDeg = 32f,
+            aspectRatio = 0.90f,
         )
         sceneGraph.focusPanel("quest-browser")
         liveHostManager.focusedPanelId = "quest-browser"
@@ -508,12 +513,13 @@ class MainActivity : AppCompatActivity() {
         spawnLiveWebWindow(
             id = "quest-cinema",
             title = "عرض سينمائي منحنٍ",
-            url = buildArabicShowcaseHtml(
+            url = "https://roomscreens.local/cinema",
+            rawHtml = buildArabicShowcaseHtml(
                 "شاشة واسعة منحنية",
                 "الشاشات العريضة فوق ٦٠° تنحني تلقائياً نحو المشاهد مع تمرير ولمس مباشر.",
                 "#43A047",
             ),
-            widthDeg = 76f,
+            widthDeg = 74f,
             aspectRatio = 16f / 9f,
             azimuthOffset = 0f,
             elevationDeg = glView.spatialRenderer.effectiveHeadPose().pitchDeg,
@@ -533,7 +539,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildArabicShowcaseHtml(heading: String, subtitle: String, accentHex: String): String {
-        val html = """
+        return """
             <!doctype html>
             <html dir="rtl" lang="ar">
             <body style="margin:0;background:linear-gradient(145deg,#181920,#232632);color:#fff;font-family:sans-serif;padding:40px;box-sizing:border-box;height:100vh;display:flex;flex-direction:column;justify-content:space-between;">
@@ -552,11 +558,10 @@ class MainActivity : AppCompatActivity() {
             </body>
             </html>
         """.trimIndent()
-        return "data:text/html;charset=utf-8," + Uri.encode(html)
     }
 
     private fun buildArabicVideoShowcaseHtml(): String {
-        val html = """
+        return """
             <!doctype html>
             <html dir="rtl" lang="ar">
             <body style="margin:0;background:#16171d;color:#fff;font-family:sans-serif;padding:34px;box-sizing:border-box;height:100vh;display:flex;flex-direction:column;gap:20px;">
@@ -567,7 +572,6 @@ class MainActivity : AppCompatActivity() {
             </body>
             </html>
         """.trimIndent()
-        return "data:text/html;charset=utf-8," + Uri.encode(html)
     }
 
     private fun isDebugOverlayActive(): Boolean =
@@ -912,6 +916,7 @@ class MainActivity : AppCompatActivity() {
         elevationDeg: Float? = null,
         openInlineOverlay: Boolean = false,
         showKeyboard: Boolean = false,
+        rawHtml: String? = null,
     ) {
         val added = tryAddPanel(id, title, PanelContentType.WEB, url, widthDeg, aspectRatio = aspectRatio) ?: return
         if (azimuthOffset != null) {
@@ -931,7 +936,9 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-            }.also { it.loadUrl(url) }
+            }.also { c ->
+                if (rawHtml != null) c.loadHtml(rawHtml, url) else c.loadUrl(url)
+            }
         }
 
         if (openInlineOverlay) {
@@ -955,8 +962,10 @@ class MainActivity : AppCompatActivity() {
         type: PanelContentType,
         inWorld3D: Boolean = true,
         azimuthOffset: Float? = null,
+        widthDeg: Float = 44f,
+        aspectRatio: Float = 1.25f,
     ) {
-        val added = tryAddPanel(id, title, type, "", 48f, aspectRatio = 1.25f) ?: return
+        val added = tryAddPanel(id, title, type, "", widthDeg, aspectRatio = aspectRatio) ?: return
         if (azimuthOffset != null) {
             val curPose = glView.spatialRenderer.effectiveHeadPose()
             sceneGraph.movePanel(added.id, curPose.yawDeg + azimuthOffset, curPose.pitchDeg)
@@ -1633,7 +1642,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val markers = if (overlayOpen) emptyList() else sceneGraph.computeOffscreenMarkers(pose)
+        val markers = if (overlayOpen) emptyList() else sceneGraph.computeOffscreenMarkers(
+            pose = pose,
+            horizontalFovDeg = 104f,
+            verticalFovDeg = 64f,
+        )
         if (markers.isEmpty()) {
             edgeMarkersText.visibility = View.GONE
         } else {

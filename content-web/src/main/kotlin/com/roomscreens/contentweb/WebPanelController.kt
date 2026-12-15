@@ -58,7 +58,11 @@ object WebPanelPolicy {
     fun normalizeUserUrl(raw: String): String {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return "https://example.org"
-        if (trimmed.startsWith("http://") || trimmed.startsWith("https://") || trimmed.startsWith("file:///android_asset/")) {
+        if (trimmed.startsWith("http://") ||
+            trimmed.startsWith("https://") ||
+            trimmed.startsWith("file:///android_asset/") ||
+            trimmed.startsWith("data:")
+        ) {
             return trimmed
         }
         return if (trimmed.contains(".") && !trimmed.contains(" ")) {
@@ -102,6 +106,8 @@ class WebPanelController(
         settings.allowFileAccess = false
         settings.allowContentAccess = false
         settings.userAgentString = WebPanelPolicy.honestUserAgent(settings.userAgentString, versionName)
+        // Software layer ensures Chromium paints pixels directly into off-screen OES Surface Canvas.
+        webView.setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
 
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
@@ -189,6 +195,13 @@ class WebPanelController(
             return
         }
         webView.loadUrl(url)
+    }
+
+    fun loadHtml(html: String, baseUrl: String = "https://roomscreens.local/") {
+        lastUrl = baseUrl
+        lastError = null
+        drmDetected = false
+        webView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null)
     }
 
     fun goBack() {

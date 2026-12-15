@@ -118,10 +118,10 @@ class ViewerSetupWizardActivity : AppCompatActivity() {
         val nameInput = addInput("اسم طراز النظارة", "نظارة قياسية")
         val openFrontBox = CheckBox(this).apply {
             text = "النظارة تحتوي على فتحة أمامية للكاميرا الخلفية"
-            textSize = 16f
+            textSize = 15f
             setTextColor(Color.WHITE)
             isChecked = workingProfile.hasOpenFront
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setPadding(dp(6), dp(2), dp(6), dp(2))
             setOnCheckedChangeListener { _, checked ->
                 workingProfile = workingProfile.copy(hasOpenFront = checked)
             }
@@ -133,7 +133,7 @@ class ViewerSetupWizardActivity : AppCompatActivity() {
         val fitResult = TextView(this).apply {
             setTextColor(Color.rgb(144, 202, 249))
             textSize = 14f
-            setPadding(0, dp(8), 0, dp(8))
+            setPadding(0, dp(4), 0, dp(4))
         }
         val checkBtn = makeButton("فحص الملاءمة") {
             val d = diagInput.text.toString().toFloatOrNull() ?: 6.83f
@@ -151,6 +151,10 @@ class ViewerSetupWizardActivity : AppCompatActivity() {
             }
             ViewerPolicy.checkPhysicalFit(d, s, openFrontBox.isChecked)
         }
+        checkBtn.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            dp(42),
+        )
         stepContainer.addView(checkBtn)
         stepContainer.addView(fitResult)
         addBody(
@@ -390,7 +394,7 @@ class ViewerSetupWizardActivity : AppCompatActivity() {
                 this.text = text
                 setTextColor(Color.rgb(220, 232, 245))
                 textSize = 14f
-                setPadding(0, dp(4), 0, dp(6))
+                setPadding(0, dp(2), 0, dp(3))
             },
         )
     }
@@ -404,12 +408,12 @@ class ViewerSetupWizardActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             setHintTextColor(Color.rgb(160, 175, 190))
             setBackgroundResource(R.drawable.bg_frosted_panel)
-            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setPadding(dp(14), dp(6), dp(14), dp(6))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply {
-                setMargins(0, dp(3), 0, dp(3))
+                setMargins(0, dp(2), 0, dp(2))
             }
         }
         stepContainer.addView(et)

@@ -134,7 +134,11 @@ class LivePanelHostManager(
 
         var canvas: Canvas? = null
         try {
-            canvas = runCatching { surf.lockHardwareCanvas() }.getOrNull() ?: surf.lockCanvas(null)
+            canvas = if (view is android.webkit.WebView) {
+                surf.lockCanvas(null)
+            } else {
+                runCatching { surf.lockHardwareCanvas() }.getOrNull() ?: surf.lockCanvas(null)
+            }
             if (canvas != null) {
                 canvas.drawColor(Color.rgb(22, 22, 26), PorterDuff.Mode.SRC)
                 view.draw(canvas)
