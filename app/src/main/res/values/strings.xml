@@ -70,4 +70,17 @@
     <string name="remote_pc_title">شاشة الحاسوب (شاشة مشتركة)</string>
     <string name="external_apps_button">مشغلات خارجية</string>
     <string name="shared_screen_label">شاشة مشتركة</string>
+
+    <string name="help_button">دليل التحكم</string>
+    <string name="dock_video">مقاطع الفيديو</string>
+    <string name="dock_browser">متصفح الويب</string>
+    <string name="dock_photos">الصور</string>
+    <string name="dock_cubes">مكعبات</string>
+    <string name="controls_guide_title">طريقة التحكم في النوافذ العائمة</string>
+    <string name="controls_guide_look">حرّك الهاتف أو اسحب في الخلفية الفارغة للتجول حول النوافذ في الغرفة.</string>
+    <string name="controls_guide_touch">المس داخل أي نافذة للتصفح والضغط مباشرة أو لتكبيرها في الأمام.</string>
+    <string name="controls_guide_move">اسحب الشريط الأبيض أسفل كل نافذة (أو اقرصه بيدك) لتحريك مكانها بحرية.</string>
+    <string name="controls_guide_resize">اسحب زاوية أي نافذة لتكبيرها؛ وعند تجاوز ٦٠° تنحني تلقائياً نحوك.</string>
+    <string name="controls_guide_hands">فعّل زر اليد من الشريط السفلي، ثم افتح كفك لفتح القائمة أو أشر بالسبابة للفتح.</string>
+    <string name="controls_guide_dismiss">فهمت</string>
 </resources>

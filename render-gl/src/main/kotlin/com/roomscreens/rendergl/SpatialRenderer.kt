@@ -50,6 +50,7 @@ class SpatialRenderer(
     @Volatile var highlightedPanelId: String? = null
     @Volatile var tintedHandlePanelId: String? = null
     @Volatile var showCentreCursor: Boolean = true
+    @Volatile var showHandheldReticle: Boolean = false
     @Volatile var dwellProgress: Float = 0f
     @Volatile var dwellConfirmPulse: Float = 0f
     @Volatile var cursorHighlighted: Boolean = false
@@ -411,7 +412,7 @@ class SpatialRenderer(
             }
         }
 
-        if (showCentreCursor) {
+        if (showCentreCursor && (stereoEnabled || showHandheldReticle || dwellProgress > 0.02f || dwellConfirmPulse > 0.02f)) {
             GLES30.glDisable(GLES30.GL_DEPTH_TEST)
             drawCentreCursor(aspect)
         }
@@ -757,26 +758,26 @@ class SpatialRenderer(
             handleTinted: Boolean,
             highlighted: Boolean,
         ): Bitmap {
-            val w = 640
-            val h = 128
+            val w = 768
+            val h = 144
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
 
-            val pillRect = RectF(w * 0.14f, 10f, w * 0.86f, 82f)
+            val pillRect = RectF(w * 0.13f, 10f, w * 0.87f, 92f)
             val pillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (highlighted) Color.argb(215, 42, 42, 48) else Color.argb(195, 30, 30, 34)
+                color = if (highlighted) Color.argb(232, 30, 35, 48) else Color.argb(223, 20, 23, 32)
             }
             val pillStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = 2.5f
-                color = if (highlighted) Color.argb(175, 255, 255, 255) else Color.argb(95, 255, 255, 255)
+                strokeWidth = 2.6f
+                color = if (highlighted) Color.argb(215, 191, 224, 255) else Color.argb(110, 255, 255, 255)
             }
-            canvas.drawRoundRect(pillRect, 36f, 36f, pillBg)
-            canvas.drawRoundRect(pillRect, 36f, 36f, pillStroke)
+            canvas.drawRoundRect(pillRect, 41f, 41f, pillBg)
+            canvas.drawRoundRect(pillRect, 41f, 41f, pillStroke)
 
             val vectorStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = 3f
+                strokeWidth = 3.4f
                 strokeCap = Paint.Cap.ROUND
                 strokeJoin = Paint.Join.ROUND
                 color = Color.WHITE
@@ -786,26 +787,26 @@ class SpatialRenderer(
                 color = Color.WHITE
             }
 
-            val innerStart = pillRect.left + 44f
-            val slotStep = (pillRect.width() - 88f) / 5f
+            val innerStart = pillRect.left + 52f
+            val slotStep = (pillRect.width() - 104f) / 5f
             val cy = pillRect.centerY()
-            val iconHalf = 11f
+            val iconHalf = 13f
 
             // Slot 0: Rewind / Back
             drawRewindVector(canvas, innerStart + 0 * slotStep, cy, iconHalf, vectorStroke)
             // Slot 1: Play / Pause white circle
             val playCx = innerStart + 1 * slotStep
-            val activeCircle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(245, 255, 255, 255) }
-            canvas.drawCircle(playCx, cy, 24f, activeCircle)
-            vectorFill.color = Color.rgb(24, 24, 28)
+            val activeCircle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(248, 255, 255, 255) }
+            canvas.drawCircle(playCx, cy, 27f, activeCircle)
+            vectorFill.color = Color.rgb(20, 23, 32)
             if (isPlaying) {
-                canvas.drawRoundRect(playCx - 7f, cy - 8f, playCx - 2f, cy + 8f, 1.5f, 1.5f, vectorFill)
-                canvas.drawRoundRect(playCx + 2f, cy - 8f, playCx + 7f, cy + 8f, 1.5f, 1.5f, vectorFill)
+                canvas.drawRoundRect(playCx - 8f, cy - 9f, playCx - 2.5f, cy + 9f, 2f, 2f, vectorFill)
+                canvas.drawRoundRect(playCx + 2.5f, cy - 9f, playCx + 8f, cy + 9f, 2f, 2f, vectorFill)
             } else {
                 val playPath = Path().apply {
-                    moveTo(playCx - 5f, cy - 8f)
-                    lineTo(playCx + 8f, cy)
-                    lineTo(playCx - 5f, cy + 8f)
+                    moveTo(playCx - 6f, cy - 9f)
+                    lineTo(playCx + 9f, cy)
+                    lineTo(playCx - 6f, cy + 9f)
                     close()
                 }
                 canvas.drawPath(playPath, vectorFill)
@@ -821,15 +822,15 @@ class SpatialRenderer(
             // Slot 5: Red Close X
             val closeCx = innerStart + 5 * slotStep
             vectorStroke.color = Color.rgb(255, 107, 107)
-            canvas.drawLine(closeCx - 8f, cy - 8f, closeCx + 8f, cy + 8f, vectorStroke)
-            canvas.drawLine(closeCx + 8f, cy - 8f, closeCx - 8f, cy + 8f, vectorStroke)
+            canvas.drawLine(closeCx - 9f, cy - 9f, closeCx + 9f, cy + 9f, vectorStroke)
+            canvas.drawLine(closeCx + 9f, cy - 9f, closeCx - 9f, cy + 9f, vectorStroke)
             vectorStroke.color = Color.WHITE
 
             // Centred Meta Quest handle bar directly beneath chrome pill (pink when pinched)
             val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (handleTinted) Color.rgb(255, 105, 180) else Color.argb(235, 255, 255, 255)
+                color = if (handleTinted) Color.rgb(255, 105, 180) else Color.argb(240, 235, 244, 255)
             }
-            canvas.drawRoundRect(RectF(w * 0.36f, 96f, w * 0.64f, 110f), 7f, 7f, handlePaint)
+            canvas.drawRoundRect(RectF(w * 0.35f, 108f, w * 0.65f, 124f), 8f, 8f, handlePaint)
             return bmp
         }
 
@@ -1010,7 +1011,7 @@ class SpatialRenderer(
             out vec4 fragColor;
             void main() {
                 vec2 p = (vTexCoord - vec2(0.5)) * vec2(uAspect, 1.0);
-                float r = 0.045;
+                float r = 0.042;
                 vec2 halfBox = vec2(0.5 * uAspect, 0.5) - vec2(r);
                 vec2 q = abs(p) - halfBox;
                 float sdf = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
@@ -1018,7 +1019,8 @@ class SpatialRenderer(
                 if (mask < 0.01) discard;
                 vec4 c = texture(uPanelTex, vTexCoord);
                 float rim = (1.0 - smoothstep(0.0, 0.009, abs(sdf))) * mask;
-                vec3 col = mix(c.rgb, vec3(1.0), rim * mix(0.42, 0.88, uHighlight));
+                vec3 rimTint = mix(vec3(1.0), vec3(0.75, 0.88, 1.0), uHighlight);
+                vec3 col = mix(c.rgb, rimTint, rim * mix(0.35, 0.85, uHighlight));
                 fragColor = vec4(col, c.a * mask);
             }
         """
@@ -1034,7 +1036,7 @@ class SpatialRenderer(
             out vec4 fragColor;
             void main() {
                 vec2 p = (vTexCoord - vec2(0.5)) * vec2(uAspect, 1.0);
-                float r = 0.045;
+                float r = 0.042;
                 vec2 halfBox = vec2(0.5 * uAspect, 0.5) - vec2(r);
                 vec2 q = abs(p) - halfBox;
                 float sdf = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
@@ -1043,9 +1045,11 @@ class SpatialRenderer(
                 vec2 stUv = (uStMatrix * vec4(vTexCoord.x, 1.0 - vTexCoord.y, 0.0, 1.0)).xy;
                 vec4 c = texture(uPanelTex, stUv);
                 float rim = (1.0 - smoothstep(0.0, 0.009, abs(sdf))) * mask;
-                // Subtle bottom-right corner L-bracket highlight
-                float cornerMask = step(0.88, vTexCoord.x) * step(0.88, vTexCoord.y) * rim;
-                vec3 col = mix(c.rgb, vec3(1.0), max(rim * mix(0.38, 0.85, uHighlight), cornerMask * 0.95));
+                // Luminous resize brackets in bottom-left and bottom-right corners on focused windows
+                float bottomBand = step(0.86, vTexCoord.y);
+                float cornerMask = bottomBand * (step(0.87, vTexCoord.x) + step(vTexCoord.x, 0.13)) * rim;
+                vec3 rimTint = mix(vec3(1.0), vec3(0.75, 0.88, 1.0), uHighlight);
+                vec3 col = mix(c.rgb, rimTint, max(rim * mix(0.35, 0.85, uHighlight), cornerMask * (0.5 + 0.45 * uHighlight)));
                 fragColor = vec4(col, mask);
             }
         """

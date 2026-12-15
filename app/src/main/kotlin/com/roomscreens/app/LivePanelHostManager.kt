@@ -87,6 +87,8 @@ class LivePanelHostManager(
         }
     }
 
+    fun hasPanel(panelId: String): Boolean = slots.containsKey(panelId)
+
     fun detachPanel(panelId: String) {
         val removed = slots.remove(panelId) ?: return
         removed.surface = null

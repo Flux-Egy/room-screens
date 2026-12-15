@@ -71,8 +71,8 @@ class LauncherOverlayView @JvmOverloads constructor(
         orientation = VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
         layoutDirection = LAYOUT_DIRECTION_RTL
-        setBackgroundColor(Color.TRANSPARENT)
-        setPadding(context.dp(16), context.dp(8), context.dp(16), context.dp(8))
+        setBackgroundResource(R.drawable.bg_quest_glass_panel)
+        setPadding(context.dp(20), context.dp(16), context.dp(20), context.dp(16))
         buildChrome()
         renderGrid()
     }
@@ -115,8 +115,13 @@ class LauncherOverlayView @JvmOverloads constructor(
         hoveredItemId = id
         for ((item, circle) in renderedTileCircles) {
             val active = item.id == id
-            circle.setBackgroundResource(if (active) R.drawable.bg_circle_active else R.drawable.bg_circle_glass)
-            circle.setColorFilter(if (active) Color.rgb(24, 24, 28) else Color.WHITE)
+            if (active) {
+                circle.setBackgroundResource(R.drawable.bg_circle_active)
+                circle.setColorFilter(Color.rgb(24, 24, 28))
+            } else {
+                circle.background = makeTileBadgeDrawable(item.id, null)
+                circle.setColorFilter(Color.WHITE)
+            }
         }
     }
 
@@ -281,7 +286,7 @@ class LauncherOverlayView @JvmOverloads constructor(
             }
             for (item in chunk) {
                 row.addView(
-                    buildCircularTile(item.iconRes, item.label, item = item) {
+                    buildCircularTile(item.iconRes, item.label, item = item, scene = null) {
                         onItemSelected?.invoke(item)
                     },
                     wrapParams(),
@@ -291,10 +296,32 @@ class LauncherOverlayView @JvmOverloads constructor(
         }
     }
 
+    private fun makeTileBadgeDrawable(itemId: String?, scene: EnvironmentScene?): GradientDrawable {
+        val colors = when {
+            scene != null -> intArrayOf(Color.rgb(38, 62, 82), Color.rgb(22, 34, 48))
+            itemId == "youtube" -> intArrayOf(Color.rgb(255, 75, 75), Color.rgb(198, 40, 40))
+            itemId == "instagram" -> intArrayOf(Color.rgb(255, 107, 107), Color.rgb(156, 39, 176))
+            itemId == "tiktok" -> intArrayOf(Color.rgb(0, 184, 212), Color.rgb(57, 73, 171))
+            itemId == "browser" -> intArrayOf(Color.rgb(66, 165, 245), Color.rgb(21, 101, 192))
+            itemId == "gallery" -> intArrayOf(Color.rgb(171, 71, 188), Color.rgb(94, 53, 177))
+            itemId == "open_url" -> intArrayOf(Color.rgb(38, 166, 154), Color.rgb(0, 105, 92))
+            itemId == "game_cubes" -> intArrayOf(Color.rgb(38, 198, 218), Color.rgb(0, 137, 123))
+            itemId == "game_backrooms" -> intArrayOf(Color.rgb(255, 167, 38), Color.rgb(230, 81, 0))
+            itemId == "game_island" -> intArrayOf(Color.rgb(102, 187, 106), Color.rgb(46, 125, 50))
+            itemId == "remote_pc" || itemId == "mirror_screen" -> intArrayOf(Color.rgb(92, 107, 192), Color.rgb(40, 53, 147))
+            else -> intArrayOf(Color.rgb(126, 87, 194), Color.rgb(69, 39, 160))
+        }
+        return GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
+            shape = GradientDrawable.OVAL
+            setStroke(context.dp(1), Color.argb(95, 255, 255, 255))
+        }
+    }
+
     private fun buildCircularTile(
         @DrawableRes iconRes: Int,
         label: String,
         item: LauncherItem? = null,
+        scene: EnvironmentScene? = null,
         onClick: () -> Unit,
     ): LinearLayout {
         val active = item != null && item.id == hoveredItemId
@@ -308,8 +335,12 @@ class LauncherOverlayView @JvmOverloads constructor(
             setImageResource(iconRes)
             setColorFilter(if (active) Color.rgb(24, 24, 28) else Color.WHITE)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(context.dp(14), context.dp(14), context.dp(14), context.dp(14))
-            setBackgroundResource(if (active) R.drawable.bg_circle_active else R.drawable.bg_circle_glass)
+            setPadding(context.dp(15), context.dp(15), context.dp(15), context.dp(15))
+            if (active) {
+                setBackgroundResource(R.drawable.bg_circle_active)
+            } else {
+                background = makeTileBadgeDrawable(item?.id, scene)
+            }
             contentDescription = label
             setOnClickListener { onClick() }
         }
@@ -325,7 +356,7 @@ class LauncherOverlayView @JvmOverloads constructor(
             setPadding(0, context.dp(4), 0, 0)
         }
         val labelWidthDp = if (resources.configuration.screenWidthDp < 600) 118 else 124
-        tile.addView(circle, LayoutParams(context.dp(56), context.dp(56)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        tile.addView(circle, LayoutParams(context.dp(58), context.dp(58)).apply { gravity = Gravity.CENTER_HORIZONTAL })
         tile.addView(lbl, LayoutParams(context.dp(labelWidthDp), LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL })
         return tile
     }

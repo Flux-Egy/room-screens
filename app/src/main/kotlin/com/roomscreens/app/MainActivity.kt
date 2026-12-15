@@ -100,6 +100,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var vrViewerButton: ImageButton
     private lateinit var capabilityButton: ImageButton
     private lateinit var recenterButton: ImageButton
+    private lateinit var helpButton: ImageButton
+    private lateinit var bottomQuestDockContainer: View
+    private lateinit var dockVideoBtn: ImageButton
+    private lateinit var dockBrowserBtn: ImageButton
+    private lateinit var dockPhotosBtn: ImageButton
+    private lateinit var dockCubesBtn: ImageButton
+    private lateinit var dockVideoDot: View
+    private lateinit var dockBrowserDot: View
+    private lateinit var dockPhotosDot: View
+    private lateinit var dockCubesDot: View
+    private lateinit var controlsGuideOverlay: FrameLayout
+    private lateinit var controlsGuideDismissBtn: Button
     private lateinit var monoscopicChip: TextView
     private lateinit var edgeMarkersText: TextView
     private lateinit var debugAngleText: TextView
@@ -331,9 +343,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun wireGlSurfaceCallbacks() {
         glView.onPanelTapped = { panelId, _, _ ->
-            if (launcherOverlay.visibility != View.VISIBLE) {
+            if (launcherOverlay.visibility != View.VISIBLE && controlsGuideOverlay.visibility != View.VISIBLE) {
                 inputArbitrator.reportTouch(System.currentTimeMillis())
-                activatePanel(panelId)
+                if (liveHostManager.hasPanel(panelId)) {
+                    sceneGraph.focusPanel(panelId)
+                    liveHostManager.focusedPanelId = panelId
+                    syncPanelsToRenderer()
+                } else {
+                    activatePanel(panelId)
+                }
             }
         }
         glView.onPanelContentTouch = { panelId, action, u, v ->
@@ -455,6 +473,10 @@ class MainActivity : AppCompatActivity() {
                     openOwnGamePanel("game-cubes", "مكعبات", PanelContentType.GAME_CUBES, inWorld3D = false)
                 }
                 "capability" -> uiHandler.postDelayed({ capabilityButton.performClick() }, 1800L)
+                "controls_guide" -> {
+                    setupQuestMultitaskShowcase()
+                    openControlsGuide()
+                }
                 "debug_on" -> setDebugOverlaysEnabled(true)
                 "debug_off" -> setDebugOverlaysEnabled(false)
             }
@@ -549,18 +571,18 @@ class MainActivity : AppCompatActivity() {
         return """
             <!doctype html>
             <html dir="rtl" lang="ar">
-            <body style="margin:0;background:linear-gradient(145deg,#181920,#232632);color:#fff;font-family:sans-serif;padding:40px;box-sizing:border-box;height:100vh;display:flex;flex-direction:column;justify-content:space-between;">
-              <div style="display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.08);padding:18px 24px;border-radius:999px;border:1px solid rgba(255,255,255,0.18);">
+            <body style="margin:0;background:linear-gradient(150deg,#141720,#1E2331);color:#fff;font-family:sans-serif;padding:34px;box-sizing:border-box;height:100vh;display:flex;flex-direction:column;justify-content:space-between;">
+              <div style="display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.08);padding:16px 22px;border-radius:999px;border:1px solid rgba(255,255,255,0.22);">
                 <span style="font-size:26px;font-weight:700;">$heading</span>
-                <span style="width:18px;height:18px;border-radius:50%;background:$accentHex;display:inline-block;"></span>
+                <span style="width:16px;height:16px;border-radius:50%;background:$accentHex;display:inline-block;box-shadow:0 0 12px $accentHex;"></span>
               </div>
-              <div style="background:rgba(255,255,255,0.06);padding:32px;border-radius:28px;border:1px solid rgba(255,255,255,0.12);">
-                <div style="font-size:32px;font-weight:700;margin-bottom:16px;">تجربة النوافذ العائمة</div>
-                <p style="font-size:24px;line-height:1.6;color:#d6dce6;margin:0;">$subtitle</p>
+              <div style="background:rgba(255,255,255,0.07);padding:26px;border-radius:26px;border:1px solid rgba(255,255,255,0.16);">
+                <div style="font-size:30px;font-weight:700;margin-bottom:12px;">مساحة العمل المكانية</div>
+                <p style="font-size:22px;line-height:1.6;color:#d6dce6;margin:0;">$subtitle</p>
               </div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;">
-                <div style="background:rgba(255,255,255,0.08);padding:22px;border-radius:20px;font-size:22px;text-align:center;">المفضلة</div>
-                <div style="background:rgba(255,255,255,0.08);padding:22px;border-radius:20px;font-size:22px;text-align:center;">البحث السريع</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+                <a href="https://duckduckgo.com" style="text-decoration:none;color:#fff;background:linear-gradient(135deg,rgba(66,165,245,0.32),rgba(21,101,192,0.42));padding:20px;border-radius:20px;font-size:22px;font-weight:700;text-align:center;border:1px solid rgba(255,255,255,0.2);">بحث الويب</a>
+                <a href="https://ar.wikipedia.org" style="text-decoration:none;color:#fff;background:linear-gradient(135deg,rgba(38,166,154,0.32),rgba(0,105,92,0.42));padding:20px;border-radius:20px;font-size:22px;font-weight:700;text-align:center;border:1px solid rgba(255,255,255,0.2);">الموسوعة</a>
               </div>
             </body>
             </html>
@@ -571,11 +593,14 @@ class MainActivity : AppCompatActivity() {
         return """
             <!doctype html>
             <html dir="rtl" lang="ar">
-            <body style="margin:0;background:#16171d;color:#fff;font-family:sans-serif;padding:34px;box-sizing:border-box;height:100vh;display:flex;flex-direction:column;gap:20px;">
-              <div style="font-size:28px;font-weight:700;padding:8px 12px;">مقاطع الفيديو</div>
-              <div style="height:340px;border-radius:24px;background:linear-gradient(135deg,#2c3e50,#e53935);display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:700;border:1px solid rgba(255,255,255,0.2);">بث مرئي مباشر</div>
-              <div style="height:240px;border-radius:24px;background:linear-gradient(135deg,#1d4350,#a43931);display:flex;align-items:center;justify-content:center;font-size:24px;border:1px solid rgba(255,255,255,0.16);">مقترح لك الآن</div>
-              <div style="flex:1;border-radius:24px;background:rgba(255,255,255,0.07);padding:22px;font-size:22px;color:#cfd6e2;">اسحب الشريط السفلي لتحريك النافذة في الفضاء</div>
+            <body style="margin:0;background:linear-gradient(150deg,#151720,#1D202B);color:#fff;font-family:sans-serif;padding:30px;box-sizing:border-box;height:100vh;display:flex;flex-direction:column;gap:16px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;font-size:26px;font-weight:700;padding:6px 10px;">
+                <span>مقاطع الفيديو</span>
+                <span style="font-size:18px;color:#FF8A80;">مباشر</span>
+              </div>
+              <a href="https://m.youtube.com" style="text-decoration:none;color:#fff;height:290px;border-radius:24px;background:linear-gradient(135deg,#FF4B4B,#B71C1C);display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:700;border:1px solid rgba(255,255,255,0.28);">فتح منصة الفيديو الآن</a>
+              <a href="https://www.crazygames.com" style="text-decoration:none;color:#fff;height:190px;border-radius:22px;background:linear-gradient(135deg,#5E35B1,#283593);display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;border:1px solid rgba(255,255,255,0.2);">بوابة الألعاب السريعة</a>
+              <div style="flex:1;border-radius:20px;background:rgba(255,255,255,0.08);padding:18px;font-size:20px;color:#cfd6e2;border:1px solid rgba(255,255,255,0.12);">اسحب الشريط الأبيض لتحريك النافذة أو الزاوية للتكبير</div>
             </body>
             </html>
         """.trimIndent()
@@ -706,8 +731,11 @@ class MainActivity : AppCompatActivity() {
             GamepadAction.BACK -> {
                 if (launcherOverlay.visibility == View.VISIBLE) {
                     closeLauncher(restoreFocusedPanel = true)
+                } else if (controlsGuideOverlay.visibility == View.VISIBLE) {
+                    closeControlsGuide()
                 } else if (focusedPanelContainer.visibility == View.VISIBLE) {
                     animateGlassHide(focusedPanelContainer)
+                    bottomQuestDockContainer.visibility = View.VISIBLE
                     activeOverlayPanelId = null
                     glView.spatialRenderer.suppressPanelsForFocusedOverlay = false
                 }
@@ -733,7 +761,24 @@ class MainActivity : AppCompatActivity() {
         vrViewerButton = findViewById(R.id.vrViewerButton)
         capabilityButton = findViewById(R.id.capabilityButton)
         recenterButton = findViewById(R.id.recenterButton)
+        helpButton = findViewById(R.id.helpButton)
+        bottomQuestDockContainer = findViewById(R.id.bottomQuestDockContainer)
+        dockVideoBtn = findViewById(R.id.dockVideoBtn)
+        dockBrowserBtn = findViewById(R.id.dockBrowserBtn)
+        dockPhotosBtn = findViewById(R.id.dockPhotosBtn)
+        dockCubesBtn = findViewById(R.id.dockCubesBtn)
+        dockVideoDot = findViewById(R.id.dockVideoDot)
+        dockBrowserDot = findViewById(R.id.dockBrowserDot)
+        dockPhotosDot = findViewById(R.id.dockPhotosDot)
+        dockCubesDot = findViewById(R.id.dockCubesDot)
+        controlsGuideOverlay = findViewById(R.id.controlsGuideOverlay)
+        controlsGuideDismissBtn = findViewById(R.id.controlsGuideDismissBtn)
         monoscopicChip = findViewById(R.id.monoscopicChip)
+
+        styleDockBadge(dockVideoBtn, dockVideoDot, Color.rgb(255, 75, 75), Color.rgb(198, 40, 40))
+        styleDockBadge(dockBrowserBtn, dockBrowserDot, Color.rgb(66, 165, 245), Color.rgb(21, 101, 192))
+        styleDockBadge(dockPhotosBtn, dockPhotosDot, Color.rgb(255, 107, 107), Color.rgb(156, 39, 176))
+        styleDockBadge(dockCubesBtn, dockCubesDot, Color.rgb(38, 198, 218), Color.rgb(0, 137, 123))
         edgeMarkersText = findViewById(R.id.edgeMarkersText)
         debugAngleText = findViewById(R.id.debugAngleText)
         launcherOverlay = findViewById(R.id.launcherOverlay)
@@ -765,11 +810,44 @@ class MainActivity : AppCompatActivity() {
         webGoBtn = findViewById(R.id.webGoBtn)
     }
 
+    private fun styleDockBadge(btn: ImageButton, dot: View, startColor: Int, endColor: Int) {
+        btn.background = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+            intArrayOf(startColor, endColor),
+        ).apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setStroke(dp(1), Color.argb(105, 255, 255, 255))
+        }
+        dot.background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(Color.WHITE)
+        }
+    }
+
+    private fun updateDockIndicators() {
+        val ids = sceneGraph.listPanels().map { it.id }.toSet()
+        dockVideoDot.visibility = if (ids.any { it == "quest-video" || it == "yt" }) View.VISIBLE else View.INVISIBLE
+        dockBrowserDot.visibility = if (ids.any { it == "quest-browser" || it.startsWith("web-") }) View.VISIBLE else View.INVISIBLE
+        dockPhotosDot.visibility = if (ids.any { it == "ig" || it == "gallery-panel" }) View.VISIBLE else View.INVISIBLE
+        dockCubesDot.visibility = if (ids.contains("game-cubes")) View.VISIBLE else View.INVISIBLE
+    }
+
+    private fun openControlsGuide() {
+        closeLauncher(restoreFocusedPanel = false)
+        animateGlassShow(controlsGuideOverlay)
+    }
+
+    private fun closeControlsGuide() {
+        animateGlassHide(controlsGuideOverlay)
+    }
+
     private fun openLauncher(showEnvironments: Boolean) {
+        closeControlsGuide()
         glView.spatialRenderer.suppressPanelsForLauncher = true
         glView.spatialRenderer.suppressPanelsForFocusedOverlay = false
         focusedPanelContainer.animate().cancel()
         focusedPanelContainer.visibility = View.GONE
+        bottomQuestDockContainer.visibility = View.VISIBLE
         onScreenKeyboard.visibility = View.GONE
         edgeMarkersText.visibility = View.GONE
         launcherOverlay.showEnvironmentsInline(showEnvironments)
@@ -859,6 +937,100 @@ class MainActivity : AppCompatActivity() {
             glView.spatialRenderer.touchLook.reset()
             sceneGraph.recenter(glView.spatialRenderer.effectiveHeadPose())
             syncPanelsToRenderer()
+        }
+        helpButton.setOnClickListener {
+            inputArbitrator.reportTouch(System.currentTimeMillis())
+            if (controlsGuideOverlay.visibility == View.VISIBLE) {
+                closeControlsGuide()
+            } else {
+                openControlsGuide()
+            }
+        }
+        controlsGuideDismissBtn.setOnClickListener {
+            inputArbitrator.reportTouch(System.currentTimeMillis())
+            closeControlsGuide()
+        }
+        controlsGuideOverlay.setOnClickListener {
+            inputArbitrator.reportTouch(System.currentTimeMillis())
+            closeControlsGuide()
+        }
+        dockVideoBtn.setOnClickListener {
+            inputArbitrator.reportTouch(System.currentTimeMillis())
+            closeLauncher(restoreFocusedPanel = false)
+            closeControlsGuide()
+            val existing = sceneGraph.getPanel("quest-video") ?: sceneGraph.getPanel("yt")
+            if (existing != null) {
+                val pose = glView.spatialRenderer.effectiveHeadPose()
+                sceneGraph.movePanel(existing.id, pose.yawDeg, pose.pitchDeg)
+                sceneGraph.focusPanel(existing.id)
+                liveHostManager.focusedPanelId = existing.id
+                syncPanelsToRenderer()
+            } else {
+                spawnLiveWebWindow(
+                    id = "quest-video",
+                    title = getString(R.string.dock_video),
+                    url = "https://roomscreens.local/video",
+                    rawHtml = buildArabicVideoShowcaseHtml(),
+                    widthDeg = 38f,
+                    aspectRatio = 0.85f,
+                )
+            }
+        }
+        dockBrowserBtn.setOnClickListener {
+            inputArbitrator.reportTouch(System.currentTimeMillis())
+            closeLauncher(restoreFocusedPanel = false)
+            closeControlsGuide()
+            val existing = sceneGraph.getPanel("quest-browser")
+            if (existing != null) {
+                val pose = glView.spatialRenderer.effectiveHeadPose()
+                sceneGraph.movePanel(existing.id, pose.yawDeg, pose.pitchDeg)
+                sceneGraph.focusPanel(existing.id)
+                liveHostManager.focusedPanelId = existing.id
+                syncPanelsToRenderer()
+            } else {
+                spawnLiveWebWindow(
+                    id = "quest-browser",
+                    title = getString(R.string.dock_browser),
+                    url = "https://roomscreens.local/browser",
+                    rawHtml = buildArabicShowcaseHtml(
+                        "متصفح شاشات الغرفة",
+                        "نوافذ ثلاثية الأبعاد متزامنة • حرّك الشريط السفلي أو اسحب الزاوية للتكبير.",
+                        "#1E88E5",
+                    ),
+                    widthDeg = 40f,
+                    aspectRatio = 0.90f,
+                )
+            }
+        }
+        dockPhotosBtn.setOnClickListener {
+            inputArbitrator.reportTouch(System.currentTimeMillis())
+            closeLauncher(restoreFocusedPanel = false)
+            closeControlsGuide()
+            val existing = sceneGraph.getPanel("ig")
+            if (existing != null) {
+                val pose = glView.spatialRenderer.effectiveHeadPose()
+                sceneGraph.movePanel(existing.id, pose.yawDeg, pose.pitchDeg)
+                sceneGraph.focusPanel(existing.id)
+                liveHostManager.focusedPanelId = existing.id
+                syncPanelsToRenderer()
+            } else {
+                spawnLiveWebWindow("ig", getString(R.string.dock_photos), "https://www.instagram.com", widthDeg = 38f, aspectRatio = 0.85f)
+            }
+        }
+        dockCubesBtn.setOnClickListener {
+            inputArbitrator.reportTouch(System.currentTimeMillis())
+            closeLauncher(restoreFocusedPanel = false)
+            closeControlsGuide()
+            val existing = sceneGraph.getPanel("game-cubes")
+            if (existing != null) {
+                val pose = glView.spatialRenderer.effectiveHeadPose()
+                sceneGraph.movePanel(existing.id, pose.yawDeg, pose.pitchDeg)
+                sceneGraph.focusPanel(existing.id)
+                liveHostManager.focusedPanelId = existing.id
+                syncPanelsToRenderer()
+            } else {
+                openOwnGamePanel("game-cubes", getString(R.string.dock_cubes), PanelContentType.GAME_CUBES, inWorld3D = true)
+            }
         }
         cameraActionButton.setOnClickListener {
             if (cameraPermissionDeniedPermanently) {
@@ -1475,6 +1647,7 @@ class MainActivity : AppCompatActivity() {
         panelNoticeBar.visibility = View.GONE
         glView.spatialRenderer.suppressPanelsForFocusedOverlay = true
         edgeMarkersText.visibility = View.GONE
+        bottomQuestDockContainer.visibility = View.GONE
         updatePlayPauseIcon(p.isPlaying)
         animateGlassShow(focusedPanelContainer)
     }
@@ -1548,6 +1721,7 @@ class MainActivity : AppCompatActivity() {
             focusedPanelContentSlot.removeAllViews()
             animateGlassHide(focusedPanelContainer)
             onScreenKeyboard.visibility = View.GONE
+            bottomQuestDockContainer.visibility = View.VISIBLE
         }
         ambientAudio.setDucking(mediaControllers.values.any { it.currentState().isPlaying })
         syncPanelsToRenderer()
@@ -1732,22 +1906,40 @@ class MainActivity : AppCompatActivity() {
             panelSeq = restored.size + 1
             for (p in restored) {
                 when (p.contentType) {
-                    PanelContentType.WEB -> spawnLiveWebWindow(p.id, p.title, p.sourceUri.ifBlank { "https://example.org" }, p.widthDeg, p.aspectRatio)
+                    PanelContentType.WEB -> {
+                        val html = when (p.sourceUri) {
+                            "https://roomscreens.local/video" -> buildArabicVideoShowcaseHtml()
+                            "https://roomscreens.local/browser" -> buildArabicShowcaseHtml(
+                                "متصفح شاشات الغرفة",
+                                "نوافذ ثلاثية الأبعاد متزامنة • حرّك الشريط السفلي أو اسحب الزاوية للتكبير.",
+                                "#1E88E5",
+                            )
+                            "https://roomscreens.local/cinema" -> buildArabicShowcaseHtml(
+                                "شاشة واسعة منحنية",
+                                "الشاشات العريضة فوق ٦٠° تنحني تلقائياً نحو المشاهد مع تمرير ولمس مباشر.",
+                                "#43A047",
+                            )
+                            else -> null
+                        }
+                        spawnLiveWebWindow(
+                            p.id,
+                            p.title,
+                            p.sourceUri.ifBlank { "https://example.org" },
+                            p.widthDeg,
+                            p.aspectRatio,
+                            rawHtml = html,
+                        )
+                    }
                     PanelContentType.GAME_BACKROOMS, PanelContentType.GAME_CUBES, PanelContentType.GAME_ISLAND ->
-                        openOwnGamePanel(p.id, p.title, p.contentType, inWorld3D = true)
+                        openOwnGamePanel(p.id, p.title, p.contentType, inWorld3D = true, widthDeg = p.widthDeg, aspectRatio = p.aspectRatio)
                     else -> Unit
                 }
             }
+            syncPanelsToRenderer()
         } else {
-            // Seed a clean Quest-style starter workspace card (plus users can open multi-window tiles from Launcher)
-            sceneGraph.addPanel(
-                id = "panel-1",
-                title = getString(R.string.test_panel_title),
-                contentType = PanelContentType.TEST_CARD,
-            )
-            panelSeq = 2
+            // Launch directly into live multi-window spatial workspace on first start
+            setupQuestMultitaskShowcase()
         }
-        syncPanelsToRenderer()
     }
 
     private fun persistPanels() {
@@ -1759,6 +1951,7 @@ class MainActivity : AppCompatActivity() {
         val list = sceneGraph.listPanels()
         val showDebug = isDebugOverlayActive()
         glView.spatialRenderer.activePanels = list
+        updateDockIndicators()
         for (panel in list) {
             val subtitle = if (showDebug && panel.isCurved) {
                 "${getString(R.string.test_panel_subtitle)} (انحناء ${panel.widthDeg.toInt()}°)"
