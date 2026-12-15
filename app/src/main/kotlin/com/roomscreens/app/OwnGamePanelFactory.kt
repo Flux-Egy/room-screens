@@ -8,27 +8,76 @@ import android.graphics.RectF
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.annotation.DrawableRes
+import androidx.core.content.ContextCompat
 import com.roomscreens.games.BackroomsGame
 import com.roomscreens.games.CubesPuzzleGame
 import com.roomscreens.games.IslandDefenseGame
 
 /**
- * Interactive panel views for the three own games styled after the reference videos:
- *  - Backrooms (05.mp4 00:03-00:41): yellow lobby + ceiling tiles + black wall instruction boards +
- *    blue pedestal button + locker pill + bottom-centre frosted pill + white stamina bar.
- *  - Cubes / مكعبات (05.mp4 00:42-00:59): floating translucent level grid (18 numbered + 2 locks),
- *    transparent room-overlay playfield, wireframe cube, colored 3D blocks, white ghost preview,
- *    top instruction pill, and bottom frosted glass toolbar + circular X button.
- *  - The Island / الجزيرة (06.mp4 00:23-00:38): floating voxel island over transparent room view,
- *    top day-progress pill ("اليوم n"), floating build menu ("شنو تبني هنا؟"), bottom pill bar.
+ * Interactive panel views for the three own games in Modern Standard Arabic
+ * with unified 48dp frosted pill bars and 20dp vector icons (zero Unicode glyph shortcuts).
  */
 object OwnGamePanelFactory {
+
+    private fun makeUnifiedIconButton(
+        context: Context,
+        @DrawableRes iconRes: Int,
+        description: String,
+        tintColor: Int = Color.WHITE,
+        onClick: () -> Unit,
+    ): ImageButton = ImageButton(context).apply {
+        setImageResource(iconRes)
+        setColorFilter(tintColor)
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        contentDescription = description
+        setBackgroundResource(R.drawable.bg_icon_slot_ripple)
+        setPadding(context.dp(10), context.dp(10), context.dp(10), context.dp(10))
+        layoutParams = LinearLayout.LayoutParams(context.dp(40), context.dp(40)).apply {
+            setMargins(context.dp(2), 0, context.dp(2), 0)
+        }
+        setOnClickListener { onClick() }
+    }
+
+    private fun makeUnifiedPillContainer(context: Context): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setBackgroundResource(R.drawable.bg_frosted_pill)
+        setPadding(context.dp(8), context.dp(4), context.dp(8), context.dp(4))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            context.dp(48),
+        ).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = context.dp(4)
+        }
+    }
+
+    private fun toMsaBackroomsHud(game: BackroomsGame): String = when (game.phase) {
+        BackroomsGame.Phase.LOBBY -> if (game.playerPos == game.blueButtonPos) {
+            "اضغط زر التأكيد للبدء"
+        } else {
+            "انتقل إلى الزر الأزرق"
+        }
+        BackroomsGame.Phase.MAZE -> if (game.hidingInLocker) {
+            "الأضواء: ${game.collectedLights} من ٣  •  مختبئ"
+        } else if (game.exitOpen) {
+            "الأضواء: ${game.collectedLights} من ٣  •  تم فتح باب الخروج"
+        } else {
+            "الأضواء: ${game.collectedLights} من ٣  •  ابحث عن الأضواء الثلاثة"
+        }
+        BackroomsGame.Phase.ESCAPED -> "تم الهروب بنجاح"
+        BackroomsGame.Phase.CAUGHT -> "أمسك بك الملاحق — اضغط للإعادة"
+    }
 
     fun createBackroomsView(context: Context, game: BackroomsGame): View {
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
             setBackgroundColor(Color.rgb(52, 46, 22))
         }
 
@@ -40,7 +89,7 @@ object OwnGamePanelFactory {
             private val boardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(235, 16, 16, 18) }
             private val boardTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
-                textSize = 18f
+                textSize = context.dpF(14)
                 textAlign = Paint.Align.CENTER
             }
             private val pedestalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(32, 34, 38) }
@@ -52,15 +101,15 @@ object OwnGamePanelFactory {
             private val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 238, 128) }
             private val pursuerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(220, 44, 44) }
             private val exitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(76, 175, 80) }
-            private val hudPillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(190, 32, 32, 36) }
+            private val hudPillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(200, 32, 32, 36) }
             private val hudPillStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = 2f
+                strokeWidth = context.dpF(1)
                 color = Color.argb(100, 255, 255, 255)
             }
             private val hudTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
-                textSize = 20f
+                textSize = context.dpF(16)
                 textAlign = Paint.Align.CENTER
             }
 
@@ -70,32 +119,27 @@ object OwnGamePanelFactory {
                 if (w <= 0f || h <= 0f) return
 
                 if (game.phase == BackroomsGame.Phase.LOBBY) {
-                    // Ceiling & yellow lobby walls
                     canvas.drawRect(0f, 0f, w, h * 0.25f, ceilingPaint)
                     canvas.drawRect(w * 0.34f, h * 0.06f, w * 0.66f, h * 0.14f, lightTilePaint)
                     canvas.drawRect(0f, h * 0.25f, w, h * 0.78f, wallPaint)
                     canvas.drawRect(0f, h * 0.78f, w, h, wallTrimPaint)
 
-                    // Left in-world black instruction board
-                    val b1 = RectF(w * 0.05f, h * 0.30f, w * 0.31f, h * 0.62f)
-                    canvas.drawRoundRect(b1, 14f, 14f, boardPaint)
-                    canvas.drawText("الهروب من الظل", b1.centerX(), b1.top + 34f, boardTextPaint)
-                    canvas.drawText("اضغط زر البدء الأزرق", b1.centerX(), b1.top + 66f, boardTextPaint)
+                    val b1 = RectF(w * 0.04f, h * 0.28f, w * 0.34f, h * 0.62f)
+                    canvas.drawRoundRect(b1, context.dpF(12), context.dpF(12), boardPaint)
+                    canvas.drawText("الهروب من الممرات", b1.centerX(), b1.top + context.dpF(28), boardTextPaint)
+                    canvas.drawText("اضغط زر البدء الأزرق", b1.centerX(), b1.top + context.dpF(54), boardTextPaint)
 
-                    // Right in-world black instruction board
-                    val b2 = RectF(w * 0.69f, h * 0.30f, w * 0.95f, h * 0.62f)
-                    canvas.drawRoundRect(b2, 14f, 14f, boardPaint)
-                    canvas.drawText("آخر مرة", b2.centerX(), b2.top + 34f, boardTextPaint)
-                    canvas.drawText("اجمع ٣ أضواء واهرب", b2.centerX(), b2.top + 66f, boardTextPaint)
+                    val b2 = RectF(w * 0.66f, h * 0.28f, w * 0.96f, h * 0.62f)
+                    canvas.drawRoundRect(b2, context.dpF(12), context.dpF(12), boardPaint)
+                    canvas.drawText("هدف المرحلة", b2.centerX(), b2.top + context.dpF(28), boardTextPaint)
+                    canvas.drawText("اجمع ٣ أضواء ثم اخرج", b2.centerX(), b2.top + context.dpF(54), boardTextPaint)
 
-                    // Sofa & Locker hints matching 05.mp4 00:06-00:08
                     canvas.drawRoundRect(RectF(w * 0.08f, h * 0.68f, w * 0.24f, h * 0.80f), 8f, 8f, sofaPaint)
                     canvas.drawRoundRect(RectF(w * 0.76f, h * 0.48f, w * 0.90f, h * 0.82f), 8f, 8f, lockerPaint)
-                    val lockerPill = RectF(w * 0.72f, h * 0.40f, w * 0.94f, h * 0.46f)
-                    canvas.drawRoundRect(lockerPill, 16f, 16f, hudPillBg)
-                    canvas.drawText("جرّب تختفي بالخزانة", lockerPill.centerX(), lockerPill.centerY() + 6f, boardTextPaint)
+                    val lockerPill = RectF(w * 0.68f, h * 0.38f, w * 0.96f, h * 0.46f)
+                    canvas.drawRoundRect(lockerPill, context.dpF(16), context.dpF(16), hudPillBg)
+                    canvas.drawText("يمكنك الاختباء بالخزانة", lockerPill.centerX(), lockerPill.centerY() + context.dpF(5), boardTextPaint)
 
-                    // Pedestal + Blue Start Button in centre
                     canvas.drawRect(w * 0.45f, h * 0.56f, w * 0.55f, h * 0.82f, pedestalPaint)
                     canvas.drawOval(RectF(w * 0.455f, h * 0.52f, w * 0.545f, h * 0.58f), blueBtnPaint)
                 } else {
@@ -103,7 +147,7 @@ object OwnGamePanelFactory {
                     val cols = 7
                     val rows = 6
                     val gridTop = h * 0.16f
-                    val gridH = h * 0.66f
+                    val gridH = h * 0.64f
                     val cw = (w * 0.72f) / cols
                     val ox = w * 0.14f
                     val ch = gridH / rows
@@ -121,30 +165,24 @@ object OwnGamePanelFactory {
                     drawCell(game.pursuerPos.x, game.pursuerPos.y, pursuerPaint)
                     drawCell(game.playerPos.x, game.playerPos.y, playerPaint)
 
-                    // Top-centre frosted instruction pill (05.mp4 00:20)
-                    val topPill = RectF(w * 0.20f, 12f, w * 0.80f, 52f)
-                    canvas.drawRoundRect(topPill, 20f, 20f, hudPillBg)
-                    canvas.drawRoundRect(topPill, 20f, 20f, hudPillStroke)
-                    canvas.drawText("اجمع ثلاث أضواء، وبعدين دوّر على باب الخروج", topPill.centerX(), topPill.centerY() + 7f, hudTextPaint)
+                    val topPill = RectF(w * 0.16f, context.dpF(8), w * 0.84f, context.dpF(48))
+                    canvas.drawRoundRect(topPill, context.dpF(20), context.dpF(20), hudPillBg)
+                    canvas.drawRoundRect(topPill, context.dpF(20), context.dpF(20), hudPillStroke)
+                    canvas.drawText("اجمع ثلاثة أضواء ثم ابحث عن باب الخروج", topPill.centerX(), topPill.centerY() + context.dpF(6), hudTextPaint)
                 }
 
-                // In-world bottom-centre frosted HUD pill + white stamina bar (05.mp4 00:03-00:35)
-                val bottomText = if (game.phase == BackroomsGame.Phase.MAZE) {
-                    "${game.lightCounterText()}  •  ${if (game.hidingInLocker) "مختبئ" else if (game.exitOpen) "الباب انفتح" else "تحرّك"}"
-                } else {
-                    game.primaryHudPill()
-                }
-                val botPill = RectF(w * 0.28f, h - 62f, w * 0.72f, h - 22f)
-                canvas.drawRoundRect(botPill, 20f, 20f, hudPillBg)
-                canvas.drawRoundRect(botPill, 20f, 20f, hudPillStroke)
-                canvas.drawText(bottomText, botPill.centerX(), botPill.centerY() + 7f, hudTextPaint)
+                val botPill = RectF(w * 0.22f, h - context.dpF(62), w * 0.78f, h - context.dpF(20))
+                canvas.drawRoundRect(botPill, context.dpF(21), context.dpF(21), hudPillBg)
+                canvas.drawRoundRect(botPill, context.dpF(21), context.dpF(21), hudPillStroke)
+                canvas.drawText(toMsaBackroomsHud(game), botPill.centerX(), botPill.centerY() + context.dpF(6), hudTextPaint)
 
-                // Thin bottom-centre white stamina progress bar (05.mp4 00:34)
-                val barW = w * 0.22f
+                val barW = w * 0.24f
                 val barLeft = (w - barW) / 2f
-                canvas.drawRoundRect(RectF(barLeft, h - 14f, barLeft + barW, h - 8f), 4f, 4f, hudPillBg)
+                val barTop = h - context.dpF(12)
+                val barBot = h - context.dpF(6)
+                canvas.drawRoundRect(RectF(barLeft, barTop, barLeft + barW, barBot), 4f, 4f, hudPillBg)
                 canvas.drawRoundRect(
-                    RectF(barLeft, h - 14f, barLeft + barW * (game.stamina / 100f), h - 8f),
+                    RectF(barLeft, barTop, barLeft + barW * (game.stamina / 100f), barBot),
                     4f,
                     4f,
                     playerPaint,
@@ -152,26 +190,27 @@ object OwnGamePanelFactory {
             }
         }
 
-        val controls = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.argb(165, 24, 24, 28))
-            setPadding(4, 2, 4, 2)
-        }
-        fun btn(label: String, action: () -> Unit) = Button(context).apply {
-            text = label
-            isAllCaps = false
-            textSize = 11f
-            setTextColor(Color.WHITE)
-            setBackgroundResource(R.drawable.bg_frosted_pill)
-            setOnClickListener { action(); canvasView.invalidate() }
-        }
-        controls.addView(btn("◀") { game.move(-1, 0) })
-        controls.addView(btn("▲") { game.move(0, -1) })
-        controls.addView(btn("▼") { game.move(0, 1) })
-        controls.addView(btn("▶") { game.move(1, 0) })
-        controls.addView(btn("X / تفاعل") { game.pressConfirmX() })
-        controls.addView(btn("إعادة") { game.reset() })
+        val controls = makeUnifiedPillContainer(context)
+        controls.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        controls.addView(makeUnifiedIconButton(context, R.drawable.ic_arrow_back, "يسار") { game.move(-1, 0); canvasView.invalidate() })
+        controls.addView(makeUnifiedIconButton(context, R.drawable.ic_arrow_up, "أعلى") { game.move(0, -1); canvasView.invalidate() })
+        controls.addView(makeUnifiedIconButton(context, R.drawable.ic_arrow_down, "أسفل") { game.move(0, 1); canvasView.invalidate() })
+        controls.addView(makeUnifiedIconButton(context, R.drawable.ic_arrow_forward, "يمين") { game.move(1, 0); canvasView.invalidate() })
+        controls.addView(
+            Button(context).apply {
+                text = "تفاعل"
+                isAllCaps = false
+                textSize = 16f
+                setTextColor(Color.WHITE)
+                setBackgroundResource(R.drawable.bg_frosted_pill)
+                setPadding(context.dp(14), 0, context.dp(14), 0)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, context.dp(40)).apply {
+                    setMargins(context.dp(4), 0, context.dp(4), 0)
+                }
+                setOnClickListener { game.pressConfirmX(); canvasView.invalidate() }
+            },
+        )
+        controls.addView(makeUnifiedIconButton(context, R.drawable.ic_refresh, "إعادة البدء") { game.reset(); canvasView.invalidate() })
 
         root.addView(canvasView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(controls)
@@ -182,25 +221,28 @@ object OwnGamePanelFactory {
         var showingLevelGrid = false
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
             setBackgroundColor(Color.TRANSPARENT)
         }
         val topInstruction = TextView(context).apply {
-            text = "شيل قطعة وحطها بالرقعة. دوّرها بـ L1 و R1"
+            text = "اختر قطعة وضعها في الشبكة، ودوّرها بأزرار التدوير"
             setTextColor(Color.WHITE)
-            textSize = 12f
+            textSize = 16f
             gravity = Gravity.CENTER
             setBackgroundResource(R.drawable.bg_frosted_pill)
-            setPadding(20, 6, 20, 6)
+            setPadding(context.dp(20), context.dp(8), context.dp(20), context.dp(8))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = 6
+                topMargin = context.dp(8)
             }
         }
+        val lockDrawable = ContextCompat.getDrawable(context, R.drawable.ic_lock)?.mutate()
+
         val boardView = object : View(context) {
             private val gridFramePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.argb(200, 255, 255, 255)
                 style = Paint.Style.STROKE
-                strokeWidth = 3f
+                strokeWidth = context.dpF(2)
             }
             private val gridDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(140, 255, 255, 255) }
             private val placedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(74, 152, 232) }
@@ -210,14 +252,14 @@ object OwnGamePanelFactory {
             private val ghostStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
                 style = Paint.Style.STROKE
-                strokeWidth = 3f
+                strokeWidth = context.dpF(2)
             }
-            private val levelBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(190, 48, 48, 54) }
+            private val levelBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(200, 40, 40, 46) }
             private val levelCirclePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(170, 96, 96, 104) }
             private val levelActivePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(245, 255, 255, 255) }
             private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
-                textSize = 18f
+                textSize = context.dpF(16)
                 textAlign = Paint.Align.CENTER
             }
 
@@ -227,35 +269,42 @@ object OwnGamePanelFactory {
                 if (w <= 0f || h <= 0f) return
 
                 if (showingLevelGrid) {
-                    val box = RectF(w * 0.14f, h * 0.06f, w * 0.86f, h * 0.94f)
-                    canvas.drawRoundRect(box, 28f, 28f, levelBgPaint)
-                    canvas.drawRoundRect(box, 28f, 28f, gridFramePaint)
-                    canvas.drawText(game.gridTitle(), box.centerX(), box.top + 34f, labelPaint)
-                    val labels = game.levelGridLabels()
+                    val box = RectF(w * 0.14f, h * 0.04f, w * 0.86f, h * 0.96f)
+                    canvas.drawRoundRect(box, context.dpF(20), context.dpF(20), levelBgPaint)
+                    canvas.drawRoundRect(box, context.dpF(20), context.dpF(20), gridFramePaint)
+                    canvas.drawText(game.gridTitle(), box.centerX(), box.top + context.dpF(30), labelPaint)
                     val cols = 5
                     val rows = 4
-                    val cw = (box.width() - 60f) / cols
-                    val ch = (box.height() - 64f) / rows
-                    for (i in labels.indices) {
+                    val cw = (box.width() - context.dpF(40)) / cols
+                    val ch = (box.height() - context.dpF(52)) / rows
+                    for (i in 0 until game.totalLevels) {
+                        val lvl = i + 1
                         val r = i / cols
-                        val c = (cols - 1) - (i % cols) // RTL 1..20
-                        val cx = box.left + 30f + (c + 0.5f) * cw
-                        val cy = box.top + 52f + (r + 0.5f) * ch
+                        val c = (cols - 1) - (i % cols)
+                        val cx = box.left + context.dpF(20) + (c + 0.5f) * cw
+                        val cy = box.top + context.dpF(44) + (r + 0.5f) * ch
                         val rad = minOf(cw, ch) * 0.34f
-                        val isCur = (i + 1) == game.currentLevel
+                        val isCur = lvl == game.currentLevel
                         canvas.drawCircle(cx, cy, rad, if (isCur) levelActivePaint else levelCirclePaint)
-                        labelPaint.color = if (isCur) Color.rgb(24, 24, 28) else Color.WHITE
-                        canvas.drawText(labels[i], cx, cy + 6f, labelPaint)
+                        if (lvl > game.unlockedLevel && lvl > 18) {
+                            lockDrawable?.let { ld ->
+                                val hr = (rad * 0.48f).toInt()
+                                ld.setTint(Color.WHITE)
+                                ld.setBounds((cx - hr).toInt(), (cy - hr).toInt(), (cx + hr).toInt(), (cy + hr).toInt())
+                                ld.draw(canvas)
+                            }
+                        } else {
+                            labelPaint.color = if (isCur) Color.rgb(24, 24, 28) else Color.WHITE
+                            canvas.drawText(lvl.toString(), cx, cy + context.dpF(6), labelPaint)
+                        }
                     }
                     labelPaint.color = Color.WHITE
                     return
                 }
 
-                // Floating green & coral-red side pieces matching 05.mp4 00:44
                 canvas.drawRect(w * 0.06f, h * 0.45f, w * 0.14f, h * 0.72f, leftPiecePaint)
                 canvas.drawRect(w * 0.84f, h * 0.46f, w * 0.93f, h * 0.64f, rightPiecePaint)
 
-                // Transparent wireframe grid box in centre
                 val size = minOf(w, h) * 0.68f
                 val ox = (w - size) / 2f
                 val oy = (h - size) / 2f
@@ -266,9 +315,9 @@ object OwnGamePanelFactory {
                     for (y in 0 until game.gridHeight) {
                         val l = ox + x * cell
                         val t = oy + y * cell
-                        canvas.drawCircle(l + cell * 0.5f, t + cell * 0.5f, 3f, gridDotPaint)
+                        canvas.drawCircle(l + cell * 0.5f, t + cell * 0.5f, context.dpF(2), gridDotPaint)
                         if (CubesPuzzleGame.Cell(x, y) in snap.placed) {
-                            canvas.drawRect(l + 3, t + 3, l + cell - 3, t + cell - 3, placedPaint)
+                            canvas.drawRect(l + 4, t + 4, l + cell - 4, t + cell - 4, placedPaint)
                         }
                     }
                 }
@@ -285,53 +334,37 @@ object OwnGamePanelFactory {
 
         val levelChip = TextView(context).apply {
             setTextColor(Color.WHITE)
-            textSize = 11f
-            setPadding(10, 0, 10, 0)
+            textSize = 16f
+            setPadding(context.dp(12), 0, context.dp(12), 0)
         }
         fun refresh() {
             levelChip.text = game.levelTitle()
             boardView.invalidate()
         }
 
-        val toolbar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setBackgroundResource(R.drawable.bg_frosted_pill)
-            setPadding(10, 4, 10, 4)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = 6
-            }
+        val toolbar = makeUnifiedPillContainer(context)
+        fun act(action: () -> Unit) {
+            action()
+            onProgressSaved(game.unlockedLevel)
+            refresh()
         }
-        fun btn(label: String, action: () -> Unit) = Button(context).apply {
-            text = label
-            isAllCaps = false
-            textSize = 11f
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.TRANSPARENT)
-            setPadding(8, 2, 8, 2)
-            minWidth = 34
-            setOnClickListener {
-                action()
-                onProgressSaved(game.unlockedLevel)
-                refresh()
-            }
-        }
-        toolbar.addView(btn("⊞") { showingLevelGrid = !showingLevelGrid })
-        toolbar.addView(btn("⇄") { game.swapPiece() })
-        toolbar.addView(btn("💡") { game.requestHint(System.currentTimeMillis()) })
-        toolbar.addView(btn("↶") { game.undo() })
-        toolbar.addView(btn("↷") { game.redo() })
-        toolbar.addView(btn("⇆") { game.mirrorPiece() })
-        toolbar.addView(btn("↻") { game.rotatePiece(true) })
-        toolbar.addView(btn("◀") { game.moveCursor(-1, 0) })
-        toolbar.addView(btn("▶") { game.moveCursor(1, 0) })
-        toolbar.addView(btn("▲") { game.moveCursor(0, -1) })
-        toolbar.addView(btn("▼") { game.moveCursor(0, 1) })
-        toolbar.addView(btn("✓") {
-            game.placePiece()
-            if (game.isLevelComplete() && game.currentLevel < game.totalLevels) {
-                game.startLevel(game.currentLevel + 1)
+        toolbar.addView(makeUnifiedIconButton(context, R.drawable.ic_apps_grid, "شبكة المراحل") { act { showingLevelGrid = !showingLevelGrid } })
+        toolbar.addView(makeUnifiedIconButton(context, R.drawable.ic_swap, "تبديل القطعة") { act { game.swapPiece() } })
+        toolbar.addView(makeUnifiedIconButton(context, R.drawable.ic_hint, "تلميح") { act { game.requestHint(System.currentTimeMillis()) } })
+        toolbar.addView(makeUnifiedIconButton(context, R.drawable.ic_undo, "تراجع") { act { game.undo() } })
+        toolbar.addView(makeUnifiedIconButton(context, R.drawable.ic_redo, "إعادة") { act { game.redo() } })
+        toolbar.addView(makeUnifiedIconButton(context, R.drawable.ic_mirror_flip, "عكس القطعة") { act { game.mirrorPiece() } })
+        toolbar.addView(makeUnifiedIconButton(context, R.drawable.ic_rotate, "تدوير القطعة") { act { game.rotatePiece(true) } })
+        toolbar.addView(makeUnifiedIconButton(context, R.drawable.ic_arrow_back, "تحريك يسار") { act { game.moveCursor(-1, 0) } })
+        toolbar.addView(makeUnifiedIconButton(context, R.drawable.ic_arrow_forward, "تحريك يمين") { act { game.moveCursor(1, 0) } })
+        toolbar.addView(makeUnifiedIconButton(context, R.drawable.ic_arrow_up, "تحريك أعلى") { act { game.moveCursor(0, -1) } })
+        toolbar.addView(makeUnifiedIconButton(context, R.drawable.ic_arrow_down, "تحريك أسفل") { act { game.moveCursor(0, 1) } })
+        toolbar.addView(makeUnifiedIconButton(context, R.drawable.ic_check, "تثبيت القطعة") {
+            act {
+                game.placePiece()
+                if (game.isLevelComplete() && game.currentLevel < game.totalLevels) {
+                    game.startLevel(game.currentLevel + 1)
+                }
             }
         })
         toolbar.addView(levelChip)
@@ -346,27 +379,40 @@ object OwnGamePanelFactory {
     fun createIslandView(context: Context, game: IslandDefenseGame): View {
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
             setBackgroundColor(Color.TRANSPARENT)
         }
-        val dayPill = TextView(context).apply {
-            setTextColor(Color.WHITE)
-            textSize = 12f
+        val dayPill = LinearLayout(context).apply {
+            orientation = HORIZONTAL_GRAVITY_CENTER
             setBackgroundResource(R.drawable.bg_frosted_pill)
-            setPadding(18, 5, 18, 5)
+            setPadding(context.dp(18), context.dp(8), context.dp(18), context.dp(8))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = 6
+                topMargin = context.dp(8)
             }
         }
-        val buildHeading = TextView(context).apply {
-            text = "${game.buildMenuTitle()}  •  برج دفاع | جدار | منارة ضوء | فخ"
+        val dayIcon = ImageView(context).apply {
+            setImageResource(R.drawable.ic_sun)
+            setColorFilter(Color.WHITE)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        val dayText = TextView(context).apply {
             setTextColor(Color.WHITE)
-            textSize = 11f
+            textSize = 16f
+            setPadding(context.dp(8), 0, context.dp(8), 0)
+        }
+        dayPill.addView(dayIcon, LinearLayout.LayoutParams(context.dp(20), context.dp(20)))
+        dayPill.addView(dayText)
+
+        val buildHeading = TextView(context).apply {
+            text = "ماذا تبني هنا؟  •  برج دفاع | جدار | منارة ضوء | فخ"
+            setTextColor(Color.WHITE)
+            textSize = 14f
             setBackgroundResource(R.drawable.bg_frosted_pill)
-            setPadding(16, 4, 16, 4)
+            setPadding(context.dp(18), context.dp(6), context.dp(18), context.dp(6))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = 4
+                topMargin = context.dp(6)
             }
         }
         val islandCanvas = object : View(context) {
@@ -381,41 +427,38 @@ object OwnGamePanelFactory {
                 if (game.timeOfDay == IslandDefenseGame.TimeOfDay.NIGHT) {
                     canvas.drawColor(Color.argb(140, 8, 10, 18))
                 }
-                // Floating voxel island platform over live room
-                canvas.drawOval(cx - 170f, cy - 58f, cx + 170f, cy + 78f, earthPaint)
-                canvas.drawOval(cx - 170f, cy - 72f, cx + 170f, cy + 62f, grassPaint)
-                canvas.drawRect(cx - 20f, cy - 26f, cx + 20f, cy + 14f, corePaint)
+                val rx = context.dpF(110)
+                val ry = context.dpF(42)
+                canvas.drawOval(cx - rx, cy - ry + context.dpF(10), cx + rx, cy + ry + context.dpF(10), earthPaint)
+                canvas.drawOval(cx - rx, cy - ry, cx + rx, cy + ry, grassPaint)
+                val cHalf = context.dpF(14)
+                canvas.drawRect(cx - cHalf, cy - cHalf, cx + cHalf, cy + cHalf, corePaint)
                 game.listBuildings().forEachIndexed { i, _ ->
-                    val bx = cx - 110f + i * 44f
-                    canvas.drawRect(bx - 10f, cy - 16f, bx + 10f, cy + 4f, bldPaint)
+                    val bx = cx - context.dpF(70) + i * context.dpF(28)
+                    canvas.drawRect(bx - context.dpF(7), cy - context.dpF(10), bx + context.dpF(7), cy + context.dpF(4), bldPaint)
                 }
                 game.listEnemies().forEachIndexed { i, e ->
-                    val ex = cx + 24f + e.distanceToCore * 32f
-                    val ey = cy - 34f + (i % 3) * 30f
-                    canvas.drawCircle(ex, ey, 12f, enemyGlowPaint)
+                    val ex = cx + context.dpF(16) + e.distanceToCore * context.dpF(18)
+                    val ey = cy - context.dpF(20) + (i % 3) * context.dpF(18)
+                    canvas.drawCircle(ex, ey, context.dpF(8), enemyGlowPaint)
                 }
             }
         }
         fun refresh() {
-            dayPill.text = "☀ ${game.dayHudText()} | Core: ${game.coreHp} | Gold: ${game.gold}"
+            dayText.text = "${game.dayHudText()} | صحة القلب: ${game.coreHp} | الذهب: ${game.gold}"
+            dayIcon.setImageResource(
+                if (game.timeOfDay == IslandDefenseGame.TimeOfDay.NIGHT) R.drawable.ic_stars else R.drawable.ic_sun,
+            )
             islandCanvas.invalidate()
         }
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setBackgroundResource(R.drawable.bg_frosted_pill)
-            setPadding(8, 3, 8, 3)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = 6
-            }
-        }
+        val row = makeUnifiedPillContainer(context)
         fun btn(label: String, action: () -> Unit) = Button(context).apply {
             text = label
             isAllCaps = false
-            textSize = 11f
+            textSize = 16f
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.TRANSPARENT)
+            setPadding(context.dp(12), 0, context.dp(12), 0)
             setOnClickListener { action(); refresh() }
         }
         IslandDefenseGame.BuildingType.entries.forEach { bType ->
@@ -424,7 +467,7 @@ object OwnGamePanelFactory {
                 if (nextSlot != null) game.buildAtSlot(nextSlot, bType)
             })
         }
-        row.addView(btn("الجزيرة / التالي") {
+        row.addView(btn("المرحلة التالية") {
             when (game.timeOfDay) {
                 IslandDefenseGame.TimeOfDay.DAY -> game.startNightWave()
                 IslandDefenseGame.TimeOfDay.NIGHT -> game.stepNightTick()
@@ -439,4 +482,6 @@ object OwnGamePanelFactory {
         refresh()
         return root
     }
+
+    private const val HORIZONTAL_GRAVITY_CENTER = LinearLayout.HORIZONTAL
 }

@@ -43,13 +43,14 @@ data class CapabilitySnapshot(
     val stereoState: String,
     val viewerProfileSummary: String,
     val buildSummary: String,
+    val cameraLatencySummary: String = "unmeasured",
 ) {
     fun toPlainTextReport(): String = buildString {
         appendLine("=== Room Screens Capability Report ===")
         appendLine("Device: $deviceModel | Android $androidVersion (API $apiLevel) | ABI: $abis")
         appendLine("Screen: $screenPx ($screenDp)")
         appendLine("GPU: $gpuRenderer | GLES: $glesVersion | MaxTex: $maxTextureSize | GLES 3.0: $gles30Supported")
-        appendLine("Rear Cameras: $rearCameraCount | Focal: $cameraFocalMm | FOV: $cameraFovDeg")
+        appendLine("Rear Cameras: $rearCameraCount | Focal: $cameraFocalMm | FOV: $cameraFovDeg | Pipeline latency: $cameraLatencySummary")
         appendLine("Sensors: rotation_vector=$hasRotationVector, gyroscope=$hasGyroscope")
         appendLine("ARCore (optional): $arCoreAvailability")
         appendLine("Hand Tracking: model_present=$handModelPresent, delegate=$handDelegate, avg_ms=$handAvgInferenceMs")
@@ -59,6 +60,60 @@ data class CapabilitySnapshot(
         appendLine("Battery: $batterySummary")
         appendLine("Stereo/Viewer: $stereoState | profile=$viewerProfileSummary")
         appendLine("Build: $buildSummary")
+    }
+
+    fun toArabicReport(): String = buildString {
+        fun yn(v: Boolean): String = if (v) "متوفر" else "غير متوفر"
+        val thermalAr = when (thermalStatus) {
+            "NONE" -> "طبيعية"
+            "LIGHT" -> "دافئة قليلاً"
+            "MODERATE" -> "متوسطة"
+            "SEVERE" -> "مرتفعة جداً"
+            "CRITICAL" -> "حرجة"
+            "EMERGENCY" -> "طارئة"
+            "SHUTDOWN" -> "إيقاف طارئ"
+            else -> "غير معروفة"
+        }
+        val stereoAr = if (stereoState == "stereo_on") "عرض مجسم مزدوج" else "عرض مسطح أحادي"
+        val arCoreAr = when {
+            arCoreAvailability.startsWith("not_installed") -> "غير مدمج (اختياري؛ التثبيت بالدوران نشط)"
+            arCoreAvailability.startsWith("SUPPORTED") -> "مدعوم"
+            arCoreAvailability.startsWith("UNSUPPORTED") -> "غير مدعوم على هذا الجهاز"
+            else -> "غير معروف"
+        }
+        val padsAr = if (connectedGamepads == "none") "لا يوجد" else connectedGamepads
+        val histAr = if (thermalHistorySummary == "none") "لا توجد تحولات" else thermalHistorySummary
+        val inferAr = if (handAvgInferenceMs == "unmeasured") "غير مقاس" else handAvgInferenceMs
+        val latAr = if (cameraLatencySummary == "unmeasured") "غير مقاس" else cameraLatencySummary
+        val batAr = batterySummary
+            .replace("level=", "الشحن ")
+            .replace(", charging=true, temp=", " | قيد الشحن | الحرارة ")
+            .replace(", charging=false, temp=", " | غير متصل بالشاحن | الحرارة ")
+            .replace("unknown", "غير معروف")
+        val profAr = viewerProfileSummary
+            .replace("Neutral (uncalibrated)", "ملف محايد")
+            .replace("(calibrated=true)", "(معاير)")
+            .replace("(calibrated=false)", "(غير معاير)")
+        appendLine("تقرير قدرات الجهاز — شاشات الغرفة")
+        appendLine("────────────────────────")
+        appendLine("الجهاز: $deviceModel")
+        appendLine("نظام التشغيل: أندرويد $androidVersion (مستوى الواجهة $apiLevel)")
+        appendLine("المعمارية: $abis")
+        appendLine("الشاشة: $screenPx")
+        appendLine("معالج الرسوميات: $gpuRenderer")
+        appendLine("إصدار الرسوميات المفتوح: $glesVersion (الإصدار الثالث: ${yn(gles30Supported)})")
+        appendLine("الحد الأقصى لحجم النسيج: $maxTextureSize")
+        appendLine("الكاميرات الخلفية: $rearCameraCount | البعد البؤري: ${cameraFocalMm.replace("unknown", "غير معروف")} | مجال الرؤية: ${cameraFovDeg.replace("unknown", "غير معروف")}")
+        appendLine("تأخير مسار الكاميرا الداخلي: $latAr")
+        appendLine("المستشعرات: متجه الدوران (${yn(hasRotationVector)})، الجيروسكوب (${yn(hasGyroscope)})")
+        appendLine("التتبع المكاني الاختياري: $arCoreAr")
+        appendLine("نموذج تتبع اليد: ${yn(handModelPresent)} | المعالج: $handDelegate | زمن الاستدلال: $inferAr")
+        appendLine("الأجهزة المتصلة: ذراع التحكم ($padsAr)، لوحة مفاتيح (${yn(hasHardwareKeyboard)})، فأرة (${yn(hasMouse)})")
+        appendLine("مشاركة الشاشة: واجهة البث (${yn(mediaProjectionAvailable)}) | خدمة العمل: $foregroundServiceState")
+        appendLine("الحالة الحرارية: $thermalAr | التحولات: $histAr")
+        appendLine("البطارية: $batAr")
+        appendLine("الوضع البصري: $stereoAr | ملف النظارة: $profAr")
+        appendLine("الإصدار: $buildSummary")
     }
 }
 
@@ -83,6 +138,7 @@ class CapabilityProber(private val context: Context) {
         buildType: String = "debug",
         versionName: String = "unknown",
         gitCommitSha: String = "unknown",
+        cameraLatencySummary: String = "unmeasured",
     ): CapabilitySnapshot {
         val dm = context.resources.displayMetrics
         val dpW = (dm.widthPixels / dm.density).toInt()
@@ -204,6 +260,7 @@ class CapabilityProber(private val context: Context) {
             stereoState = if (stereoEnabled) "stereo_on" else "flat_single_view",
             viewerProfileSummary = "$viewerProfileName (calibrated=$viewerCalibrated)",
             buildSummary = "$buildType v$versionName (commit $gitCommitSha)",
+            cameraLatencySummary = cameraLatencySummary,
         )
     }
 

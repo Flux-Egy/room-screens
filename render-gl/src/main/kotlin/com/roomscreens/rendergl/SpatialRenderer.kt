@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.opengl.GLES11Ext
@@ -21,7 +22,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.PI
@@ -32,6 +33,8 @@ class SpatialRenderer(
     private val onCameraSurfaceReady: (SurfaceTexture) -> Unit,
 ) : GLSurfaceView.Renderer {
 
+    @Volatile var directCameraSurfaceActive: Boolean = false
+    @Volatile var suppressPanelsForLauncher: Boolean = false
     @Volatile var cameraBackgroundEnabled: Boolean = false
     @Volatile var panoramaBackgroundEnabled: Boolean = false
     @Volatile var stereoEnabled: Boolean = false
@@ -70,7 +73,7 @@ class SpatialRenderer(
     private var panoramaTextureId = 0
     @Volatile private var pendingPanoramaBitmap: Bitmap? = null
     private var cameraSurfaceTexture: SurfaceTexture? = null
-    private val cameraFrameAvailable = AtomicBoolean(false)
+    private val pendingCameraFrames = AtomicInteger(0)
     private val stMatrix = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
 
     private val panelTextures = ConcurrentHashMap<String, Int>()
@@ -127,7 +130,7 @@ class SpatialRenderer(
     }
 
     fun hitTestScreenTap(xPx: Float, yPx: Float): RayPanelIntersection.Hit? {
-        if (viewportWidth <= 0 || viewportHeight <= 0) return null
+        if (suppressPanelsForLauncher || viewportWidth <= 0 || viewportHeight <= 0) return null
         val ndcX = (2f * xPx / viewportWidth) - 1f
         val ndcY = 1f - (2f * yPx / viewportHeight)
         val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
@@ -153,9 +156,14 @@ class SpatialRenderer(
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES30.glClearColor(0.06f, 0.06f, 0.07f, 1f)
+        GLES30.glClearColor(0f, 0f, 0f, 0f)
         GLES30.glEnable(GLES30.GL_BLEND)
-        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glBlendFuncSeparate(
+            GLES30.GL_SRC_ALPHA,
+            GLES30.GL_ONE_MINUS_SRC_ALPHA,
+            GLES30.GL_ONE,
+            GLES30.GL_ONE_MINUS_SRC_ALPHA,
+        )
 
         gpuRendererString = GLES30.glGetString(GLES30.GL_RENDERER) ?: "unknown"
         glesVersionString = GLES30.glGetString(GLES30.GL_VERSION) ?: "unknown"
@@ -172,7 +180,7 @@ class SpatialRenderer(
         cameraTextureId = createExternalTexture()
         panoramaTextureId = create2DTexture()
         val st = SurfaceTexture(cameraTextureId)
-        st.setOnFrameAvailableListener { cameraFrameAvailable.set(true) }
+        st.setOnFrameAvailableListener { pendingCameraFrames.incrementAndGet() }
         cameraSurfaceTexture = st
         onCameraSurfaceReady(st)
     }
@@ -190,9 +198,14 @@ class SpatialRenderer(
         }
         lastRenderNs = now
 
-        if (cameraFrameAvailable.compareAndSet(true, false)) {
+        // Drain all pending frames so stale camera frames are dropped instead of queueing
+        var pending = pendingCameraFrames.getAndSet(0)
+        if (pending > 0) {
             cameraSurfaceTexture?.let { st ->
-                st.updateTexImage()
+                while (pending > 0) {
+                    st.updateTexImage()
+                    pending--
+                }
                 st.getTransformMatrix(stMatrix)
             }
         }
@@ -207,15 +220,22 @@ class SpatialRenderer(
             GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, panoBmp, 0)
         }
 
+        val useDirectUnderlay = directCameraSurfaceActive && !stereoEnabled && !panoramaBackgroundEnabled
+        if (useDirectUnderlay) {
+            GLES30.glClearColor(0f, 0f, 0f, 0f)
+        } else {
+            GLES30.glClearColor(0.06f, 0.06f, 0.07f, 1f)
+        }
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+
         if (stereoEnabled) {
             val halfW = (viewportWidth / 2).coerceAtLeast(1)
             val halfIpd = viewerProfile.halfIpdMeters
             val camShift = viewerProfile.cameraShiftNormalized()
-            renderEye(0, 0, halfW, viewportHeight, eyeOffsetX = -halfIpd, cameraShiftU = camShift - 0.015f, roundedMask = true)
-            renderEye(halfW, 0, viewportWidth - halfW, viewportHeight, eyeOffsetX = halfIpd, cameraShiftU = camShift + 0.015f, roundedMask = true)
+            renderEye(0, 0, halfW, viewportHeight, eyeOffsetX = -halfIpd, cameraShiftU = camShift - 0.015f, roundedMask = true, useDirectUnderlay = false)
+            renderEye(halfW, 0, viewportWidth - halfW, viewportHeight, eyeOffsetX = halfIpd, cameraShiftU = camShift + 0.015f, roundedMask = true, useDirectUnderlay = false)
         } else {
-            renderEye(0, 0, viewportWidth, viewportHeight, eyeOffsetX = 0f, cameraShiftU = 0f, roundedMask = false)
+            renderEye(0, 0, viewportWidth, viewportHeight, eyeOffsetX = 0f, cameraShiftU = 0f, roundedMask = false, useDirectUnderlay = useDirectUnderlay)
         }
     }
 
@@ -227,12 +247,15 @@ class SpatialRenderer(
         eyeOffsetX: Float,
         cameraShiftU: Float,
         roundedMask: Boolean,
+        useDirectUnderlay: Boolean,
     ) {
         GLES30.glViewport(vpX, vpY, vpW, vpH)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
 
         if (panoramaBackgroundEnabled) {
             drawPanoramaBackground(effectiveHeadPose())
+        } else if (useDirectUnderlay) {
+            // Hardware SurfaceView beneath this translucent GLSurfaceView displays camera frames directly
         } else if (cameraBackgroundEnabled) {
             drawCameraBackground(cameraShiftU, roundedMask)
         } else {
@@ -258,8 +281,10 @@ class SpatialRenderer(
         )
         Matrix.multiplyMM(vpMatrix, 0, projectionMatrix, 0, viewMatrix, 0)
 
-        for (panel in activePanels.sortedBy { it.zOrder }) {
-            drawPanel(panel)
+        if (!suppressPanelsForLauncher) {
+            for (panel in activePanels.sortedBy { it.zOrder }) {
+                drawPanel(panel)
+            }
         }
 
         if (showCentreCursor) {
@@ -521,111 +546,186 @@ class SpatialRenderer(
             sharedScreenBadge: Boolean = false,
             enlargeHint: Boolean = false,
             isPlaying: Boolean = false,
+            showDebugCounters: Boolean = false,
         ): Bitmap {
-            val w = 768
-            val h = 500
-            val cardBottom = h - 78f
+            val w = 1024
+            val h = 640
+            val cardBottom = h - 104f
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
 
-            // Reference frosted neutral-gray card (never navy blue)
+            // Reference frosted neutral-gray card
             val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (isHighlighted) Color.argb(232, 46, 46, 52) else Color.argb(220, 34, 34, 38)
+                color = if (isHighlighted) Color.argb(232, 42, 42, 48) else Color.argb(218, 32, 32, 36)
             }
             val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 strokeWidth = if (isHighlighted) 4f else 2.5f
-                color = if (isHighlighted) Color.argb(200, 255, 255, 255) else Color.argb(110, 255, 255, 255)
+                color = if (isHighlighted) Color.argb(215, 255, 255, 255) else Color.argb(115, 255, 255, 255)
             }
-            val rect = RectF(10f, 10f, w - 10f, cardBottom)
-            canvas.drawRoundRect(rect, 28f, 28f, bgPaint)
-            canvas.drawRoundRect(rect, 28f, 28f, borderPaint)
+            val rect = RectF(12f, 12f, w - 12f, cardBottom)
+            canvas.drawRoundRect(rect, 32f, 32f, bgPaint)
+            canvas.drawRoundRect(rect, 32f, 32f, borderPaint)
 
             if (sharedScreenBadge) {
                 val badgeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(198, 40, 40) }
                 val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.WHITE
-                    textSize = 22f
+                    textSize = 26f
                     isFakeBoldText = true
+                    textAlign = Paint.Align.CENTER
                 }
-                canvas.drawRoundRect(RectF(w - 246f, 24f, w - 26f, 64f), 14f, 14f, badgeBg)
-                canvas.drawText("SHARED SCREEN", w - 228f, 52f, badgeText)
+                val badgeRect = RectF(32f, 32f, 240f, 82f)
+                canvas.drawRoundRect(badgeRect, 16f, 16f, badgeBg)
+                canvas.drawText("شاشة مشتركة", badgeRect.centerX(), badgeRect.centerY() + 9f, badgeText)
             }
 
+            // Right-aligned Arabic RTL typography (>=16sp/14sp equivalent at 2.0 m angular width)
             val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
-                textSize = 38f
+                textSize = 46f
                 isFakeBoldText = true
+                textAlign = Paint.Align.RIGHT
             }
             val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(220, 235, 235, 240)
-                textSize = 26f
+                color = Color.argb(235, 238, 240, 244)
+                textSize = 34f
+                textAlign = Paint.Align.RIGHT
             }
-            canvas.drawText(title, 40f, 104f, titlePaint)
+            val textRightX = w - 52f
+            canvas.drawText(title, textRightX, 136f, titlePaint)
             if (enlargeHint) {
                 val warnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.rgb(255, 213, 79)
-                    textSize = 30f
+                    textSize = 36f
                     isFakeBoldText = true
+                    textAlign = Paint.Align.RIGHT
                 }
-                canvas.drawText("Enlarge panel to read text", 40f, 190f, warnPaint)
+                canvas.drawText("كبّر اللوحة لقراءة النص", textRightX, 232f, warnPaint)
             } else {
-                canvas.drawText(subtitle, 40f, 174f, bodyPaint)
-                canvas.drawText("Activations: $tapCount", 40f, 240f, bodyPaint)
+                canvas.drawText(subtitle, textRightX, 224f, bodyPaint)
+                if (showDebugCounters) {
+                    canvas.drawText("التفعيلات: $tapCount", textRightX, 294f, bodyPaint)
+                }
             }
 
-            // Reference attached bottom frosted control pill directly below the window (03.mp4 / 06.mp4 / 07.mp4)
-            val pillRect = RectF(w * 0.20f, cardBottom + 10f, w * 0.80f, cardBottom + 54f)
-            val pillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(185, 38, 38, 42) }
+            // Unified bottom control pill on consistent 8px grid (72px height, 6 equal 56px slots, 28px vector icons)
+            val pillW = 460f
+            val pillLeft = (w - pillW) / 2f
+            val pillTop = cardBottom + 14f
+            val pillRect = RectF(pillLeft, pillTop, pillLeft + pillW, pillTop + 68f)
+            val pillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(195, 34, 34, 38) }
             val pillStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 strokeWidth = 2f
                 color = Color.argb(90, 255, 255, 255)
             }
-            canvas.drawRoundRect(pillRect, 22f, 22f, pillBg)
-            canvas.drawRoundRect(pillRect, 22f, 22f, pillStroke)
+            canvas.drawRoundRect(pillRect, 34f, 34f, pillBg)
+            canvas.drawRoundRect(pillRect, 34f, 34f, pillStroke)
 
-            val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            val vectorStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 3f
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
                 color = Color.WHITE
-                textSize = 22f
-                textAlign = Paint.Align.CENTER
             }
-            val cy = pillRect.centerY() + 7f
-            val icons = listOf("↺", if (isPlaying) "⏸" else "▶", "↻", "🔊", "⤢", "✕")
-            val step = (pillRect.width() - 40f) / (icons.size - 1)
-            icons.forEachIndexed { idx, glyph ->
-                val ix = pillRect.left + 20f + idx * step
-                if (idx == 1) {
-                    val activeCircle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(240, 255, 255, 255) }
-                    canvas.drawCircle(ix, pillRect.centerY(), 17f, activeCircle)
-                    iconPaint.color = Color.rgb(24, 24, 28)
-                    canvas.drawText(glyph, ix, cy, iconPaint)
-                    iconPaint.color = Color.WHITE
-                } else if (idx == icons.lastIndex) {
-                    iconPaint.color = Color.rgb(255, 110, 110)
-                    canvas.drawText(glyph, ix, cy, iconPaint)
-                    iconPaint.color = Color.WHITE
-                } else {
-                    canvas.drawText(glyph, ix, cy, iconPaint)
+            val vectorFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = Color.WHITE
+            }
+
+            val slotCount = 6
+            val innerStart = pillRect.left + 44f
+            val slotStep = (pillRect.width() - 88f) / (slotCount - 1)
+            val cy = pillRect.centerY()
+            val iconHalf = 11f
+
+            // Slot 0: Rewind vector arc
+            drawRewindVector(canvas, innerStart + 0 * slotStep, cy, iconHalf, vectorStroke)
+            // Slot 1: Play / Pause inside crisp white circle
+            val playCx = innerStart + 1 * slotStep
+            val activeCircle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(245, 255, 255, 255) }
+            canvas.drawCircle(playCx, cy, 24f, activeCircle)
+            vectorFill.color = Color.rgb(24, 24, 28)
+            if (isPlaying) {
+                canvas.drawRoundRect(playCx - 7f, cy - 8f, playCx - 2f, cy + 8f, 1.5f, 1.5f, vectorFill)
+                canvas.drawRoundRect(playCx + 2f, cy - 8f, playCx + 7f, cy + 8f, 1.5f, 1.5f, vectorFill)
+            } else {
+                val playPath = Path().apply {
+                    moveTo(playCx - 5f, cy - 8f)
+                    lineTo(playCx + 8f, cy)
+                    lineTo(playCx - 5f, cy + 8f)
+                    close()
                 }
+                canvas.drawPath(playPath, vectorFill)
             }
+            vectorFill.color = Color.WHITE
 
-            // Bottom centre handle pill (white by default, pink when pinched per 07.mp4 00:04)
+            // Slot 2: Forward vector arc
+            drawForwardVector(canvas, innerStart + 2 * slotStep, cy, iconHalf, vectorStroke)
+            // Slot 3: Volume speaker vector
+            drawVolumeVector(canvas, innerStart + 3 * slotStep, cy, iconHalf, vectorStroke)
+            // Slot 4: Expand diagonal arrows vector
+            drawExpandVector(canvas, innerStart + 4 * slotStep, cy, iconHalf, vectorStroke)
+            // Slot 5: Red Close X vector
+            val closeCx = innerStart + 5 * slotStep
+            vectorStroke.color = Color.rgb(255, 107, 107)
+            canvas.drawLine(closeCx - 8f, cy - 8f, closeCx + 8f, cy + 8f, vectorStroke)
+            canvas.drawLine(closeCx + 8f, cy - 8f, closeCx - 8f, cy + 8f, vectorStroke)
+            vectorStroke.color = Color.WHITE
+
+            // Bottom centre handle pill (white by default, pink when pinched)
             val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (handleTinted) Color.rgb(255, 105, 180) else Color.argb(225, 255, 255, 255)
+                color = if (handleTinted) Color.rgb(255, 105, 180) else Color.argb(230, 255, 255, 255)
             }
-            canvas.drawRoundRect(RectF(w * 0.40f, h - 14f, w * 0.60f, h - 5f), 5f, 5f, handlePaint)
+            canvas.drawRoundRect(RectF(w * 0.42f, h - 14f, w * 0.58f, h - 5f), 5f, 5f, handlePaint)
 
-            // Bottom-right curved white corner resize L-bracket (F-05)
+            // Bottom-right curved white corner resize bracket
             val bracketPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.argb(230, 255, 255, 255)
                 strokeWidth = 5f
                 strokeCap = Paint.Cap.ROUND
                 style = Paint.Style.STROKE
             }
-            canvas.drawLine(w - 44f, cardBottom - 6f, w - 16f, cardBottom - 6f, bracketPaint)
-            canvas.drawLine(w - 16f, cardBottom - 34f, w - 16f, cardBottom - 6f, bracketPaint)
+            canvas.drawLine(w - 52f, cardBottom - 10f, w - 20f, cardBottom - 10f, bracketPaint)
+            canvas.drawLine(w - 20f, cardBottom - 42f, w - 20f, cardBottom - 10f, bracketPaint)
             return bmp
+        }
+
+        private fun drawRewindVector(canvas: Canvas, cx: Float, cy: Float, r: Float, p: Paint) {
+            canvas.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), 20f, 260f, false, p)
+            canvas.drawLine(cx - r, cy - r + 2f, cx - r + 1f, cy - r + 8f, p)
+            canvas.drawLine(cx - r, cy - r + 2f, cx - r + 7f, cy - r + 2f, p)
+        }
+
+        private fun drawForwardVector(canvas: Canvas, cx: Float, cy: Float, r: Float, p: Paint) {
+            canvas.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), -100f, 260f, false, p)
+            canvas.drawLine(cx + r, cy - r + 2f, cx + r - 1f, cy - r + 8f, p)
+            canvas.drawLine(cx + r, cy - r + 2f, cx + r - 7f, cy - r + 2f, p)
+        }
+
+        private fun drawVolumeVector(canvas: Canvas, cx: Float, cy: Float, r: Float, p: Paint) {
+            val spk = Path().apply {
+                moveTo(cx - r + 1f, cy - 4f)
+                lineTo(cx - 4f, cy - 4f)
+                lineTo(cx + 2f, cy - 9f)
+                lineTo(cx + 2f, cy + 9f)
+                lineTo(cx - 4f, cy + 4f)
+                lineTo(cx - r + 1f, cy + 4f)
+                close()
+            }
+            canvas.drawPath(spk, p)
+            canvas.drawArc(RectF(cx + 1f, cy - 6f, cx + r - 2f, cy + 6f), -55f, 110f, false, p)
+        }
+
+        private fun drawExpandVector(canvas: Canvas, cx: Float, cy: Float, r: Float, p: Paint) {
+            val d = r - 2f
+            canvas.drawLine(cx - d, cy + d, cx + d, cy - d, p)
+            canvas.drawLine(cx + 2f, cy - d, cx + d, cy - d, p)
+            canvas.drawLine(cx + d, cy - d, cx + d, cy - 2f, p)
+            canvas.drawLine(cx - d, cy + 2f, cx - d, cy + d, p)
+            canvas.drawLine(cx - d, cy + d, cx - 2f, cy + d, p)
         }
 
         private const val BG_VERTEX_SHADER = """#version 300 es
@@ -680,7 +780,6 @@ class SpatialRenderer(
             in vec2 vTexCoord;
             out vec4 fragColor;
             void main() {
-                // Seamless horizontal wrap around 360 degrees (u wraps in [0,1])
                 float u = fract(uYawNorm + (vTexCoord.x - 0.5) * 0.32 + 0.5);
                 float v = clamp(0.5 - uPitchNorm + (0.5 - vTexCoord.y) * 0.45, 0.01, 0.99);
                 fragColor = texture(uPanoTex, vec2(u, v));
@@ -711,7 +810,6 @@ class SpatialRenderer(
             }
         """
 
-        // Reference centre white circle cursor with radial dwell fill and confirmation pulse (02.mp4 00:12-00:23)
         private const val CURSOR_FRAGMENT_SHADER = """#version 300 es
             precision mediump float;
             uniform float uAspect;

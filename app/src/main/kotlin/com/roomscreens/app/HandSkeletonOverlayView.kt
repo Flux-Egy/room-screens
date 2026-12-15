@@ -6,13 +6,13 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.util.AttributeSet
 import android.view.View
+import androidx.core.content.ContextCompat
 import com.roomscreens.spatial.HandGestureFrameOutput
 import com.roomscreens.spatial.LandmarkPoint
 
 /**
- * Tracked hand joint-and-bone overlay in the reference pure-white style (01.mp4 00:36-00:41; Checklist #4)
- * plus the palm-attached frosted-glass button (07.mp4 00:00-00:02; F-26, R-14).
- * Automatically shown while hand tracking is active and hidden when hand tracking is off.
+ * Tracked hand joint-and-bone overlay in pure white with a vector palm button
+ * rendered on the same optical stroke weight as the rest of the app chrome.
  */
 class HandSkeletonOverlayView @JvmOverloads constructor(
     context: Context,
@@ -27,12 +27,12 @@ class HandSkeletonOverlayView @JvmOverloads constructor(
 
     private val boneShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(110, 0, 0, 0)
-        strokeWidth = 8f
+        strokeWidth = context.dpF(3)
         strokeCap = Paint.Cap.ROUND
     }
     private val bonePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        strokeWidth = 5f
+        strokeWidth = context.dpF(2)
         strokeCap = Paint.Cap.ROUND
     }
     private val jointShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -46,18 +46,12 @@ class HandSkeletonOverlayView @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
     private val palmBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(190, 32, 32, 36)
+        color = Color.argb(196, 34, 34, 38)
     }
     private val palmStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(170, 255, 255, 255)
+        color = Color.argb(180, 255, 255, 255)
         style = Paint.Style.STROKE
-        strokeWidth = 3f
-    }
-    private val palmTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        textSize = 26f
-        textAlign = Paint.Align.CENTER
-        isFakeBoldText = true
+        strokeWidth = context.dpF(1)
     }
 
     private val connections = arrayOf(
@@ -84,6 +78,8 @@ class HandSkeletonOverlayView @JvmOverloads constructor(
 
         val pts = landmarks
         if (showDiagnosticSkeleton && pts != null && pts.size >= 21) {
+            val jShadow = context.dpF(4)
+            val jRadius = context.dpF(3)
             for (c in connections) {
                 val a = pts[c[0]]
                 val b = pts[c[1]]
@@ -91,23 +87,39 @@ class HandSkeletonOverlayView @JvmOverloads constructor(
                 canvas.drawLine(a.x * w, a.y * h, b.x * w, b.y * h, bonePaint)
             }
             for (p in pts) {
-                canvas.drawCircle(p.x * w, p.y * h, 9f, jointShadowPaint)
-                canvas.drawCircle(p.x * w, p.y * h, 7f, jointPaint)
+                canvas.drawCircle(p.x * w, p.y * h, jShadow, jointShadowPaint)
+                canvas.drawCircle(p.x * w, p.y * h, jRadius, jointPaint)
             }
         }
 
         if (output.handVisible) {
             pointerPaint.color = if (output.isPinching) Color.rgb(255, 105, 180) else Color.argb(235, 255, 255, 255)
-            canvas.drawCircle(output.pointerX * w, output.pointerY * h, if (output.isPinching) 14f else 10f, pointerPaint)
+            canvas.drawCircle(
+                output.pointerX * w,
+                output.pointerY * h,
+                if (output.isPinching) context.dpF(7) else context.dpF(5),
+                pointerPaint,
+            )
         }
 
         if (output.palmButtonVisible) {
             val bx = output.palmButtonX * w
             val by = output.palmButtonY * h
-            canvas.drawCircle(bx, by, 34f, palmBgPaint)
-            canvas.drawCircle(bx, by, 34f, palmStrokePaint)
-            val glyph = if (launcherOpen) "✕" else "⊞"
-            canvas.drawText(glyph, bx, by + 9f, palmTextPaint)
+            val rad = context.dpF(24)
+            canvas.drawCircle(bx, by, rad, palmBgPaint)
+            canvas.drawCircle(bx, by, rad, palmStrokePaint)
+            val iconRes = if (launcherOpen) R.drawable.ic_close else R.drawable.ic_apps_grid
+            ContextCompat.getDrawable(context, iconRes)?.mutate()?.let { drawable ->
+                val halfIcon = context.dp(12)
+                drawable.setTint(Color.WHITE)
+                drawable.setBounds(
+                    (bx - halfIcon).toInt(),
+                    (by - halfIcon).toInt(),
+                    (bx + halfIcon).toInt(),
+                    (by + halfIcon).toInt(),
+                )
+                drawable.draw(canvas)
+            }
         }
     }
 }

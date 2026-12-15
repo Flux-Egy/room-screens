@@ -1,9 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000">
+    android:background="#000000"
+    android:layoutDirection="rtl">
+
+    <!-- Direct rear-camera hardware surface underneath translucent GL surface for lowest passthrough latency -->
+    <SurfaceView
+        android:id="@+id/cameraDirectSurfaceView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
 
     <com.roomscreens.rendergl.SpatialGlSurfaceView
         android:id="@+id/spatialGlView"
@@ -15,134 +23,137 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Subtle top-left status notice pill (shown when camera/sensor/thermal fallback needs explanation) -->
+    <!-- Actionable fallback/error notice pill only (hidden during normal live operation) -->
     <LinearLayout
         android:id="@+id/topStatusPill"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|start"
-        android:layout_marginStart="12dp"
-        android:layout_marginTop="10dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="12dp"
         android:background="@drawable/bg_frosted_pill"
         android:gravity="center_vertical"
+        android:minHeight="48dp"
         android:orientation="horizontal"
-        android:paddingStart="12dp"
-        android:paddingTop="4dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="4dp">
+        android:paddingStart="16dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp"
+        android:visibility="gone">
 
         <TextView
             android:id="@+id/statusText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:maxWidth="360dp"
+            android:maxLines="2"
+            android:maxWidth="460dp"
             android:text="@string/camera_denied_banner"
             android:textColor="#FFFFFF"
-            android:textSize="11sp" />
+            android:textSize="14sp" />
 
         <Button
             android:id="@+id/cameraActionButton"
             style="?android:attr/buttonBarButtonStyle"
             android:layout_width="wrap_content"
-            android:layout_height="30dp"
-            android:minHeight="0dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="6dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="8dp"
+            android:minHeight="40dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
             android:text="@string/camera_enable_button"
+            android:textAllCaps="false"
             android:textColor="#FFFFFF"
-            android:textSize="11sp"
+            android:textSize="16sp"
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- Minimal top-right frosted corner pill (Launcher, Environments, Hands, VR, Capabilities, Recenter) -->
+    <!-- Unified 48dp frosted top corner pill with consistent 40dp vector icon slots (20dp optical icons) -->
     <LinearLayout
         android:id="@+id/topHudBar"
         android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_height="48dp"
         android:layout_gravity="top|end"
-        android:layout_marginTop="10dp"
-        android:layout_marginEnd="12dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="16dp"
         android:background="@drawable/bg_frosted_pill"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="6dp"
-        android:paddingTop="3dp"
-        android:paddingEnd="6dp"
-        android:paddingBottom="3dp">
+        android:paddingStart="8dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="4dp">
 
-        <Button
+        <ImageButton
             android:id="@+id/launcherButton"
-            style="?android:attr/buttonBarButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:minWidth="38dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:text="@string/launcher_button"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp" />
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginHorizontal="2dp"
+            android:background="@drawable/bg_icon_slot_ripple"
+            android:contentDescription="@string/launcher_button"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_apps_grid"
+            app:tint="#FFFFFF" />
 
-        <Button
+        <ImageButton
             android:id="@+id/environmentsButton"
-            style="?android:attr/buttonBarButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:minWidth="38dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:text="@string/environments_button"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp" />
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginHorizontal="2dp"
+            android:background="@drawable/bg_icon_slot_ripple"
+            android:contentDescription="@string/environments_button"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_environments"
+            app:tint="#FFFFFF" />
 
-        <Button
+        <ImageButton
             android:id="@+id/handsButton"
-            style="?android:attr/buttonBarButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:minWidth="38dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:text="@string/hands_button"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp" />
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginHorizontal="2dp"
+            android:background="@drawable/bg_icon_slot_ripple"
+            android:contentDescription="@string/hands_button"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_hand"
+            app:tint="#FFFFFF" />
 
-        <Button
+        <ImageButton
             android:id="@+id/vrViewerButton"
-            style="?android:attr/buttonBarButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:minWidth="38dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:text="@string/vr_viewer_button"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp" />
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginHorizontal="2dp"
+            android:background="@drawable/bg_icon_slot_ripple"
+            android:contentDescription="@string/vr_viewer_button"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_vr_viewer"
+            app:tint="#FFFFFF" />
 
-        <Button
+        <ImageButton
             android:id="@+id/capabilityButton"
-            style="?android:attr/buttonBarButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:minWidth="36dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:text="@string/capability_button"
-            android:textColor="#E0E0E0"
-            android:textSize="11sp" />
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginHorizontal="2dp"
+            android:background="@drawable/bg_icon_slot_ripple"
+            android:contentDescription="@string/capability_button"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_settings"
+            app:tint="#FFFFFF" />
 
-        <Button
+        <ImageButton
             android:id="@+id/recenterButton"
-            style="?android:attr/buttonBarButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:minWidth="36dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:text="@string/recenter_button"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp" />
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginHorizontal="2dp"
+            android:background="@drawable/bg_icon_slot_ripple"
+            android:contentDescription="@string/recenter_button"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_recenter"
+            app:tint="#FFFFFF" />
     </LinearLayout>
 
     <!-- Monoscopic passthrough disclosure badge when stereo + rear camera are active -->
@@ -151,45 +162,44 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="50dp"
+        android:layout_marginTop="68dp"
         android:background="@drawable/bg_frosted_pill"
-        android:paddingStart="12dp"
-        android:paddingTop="4dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="4dp"
+        android:paddingStart="16dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="6dp"
         android:text="@string/monoscopic_passthrough_chip"
         android:textColor="#FFFFFF"
-        android:textSize="11sp"
+        android:textSize="14sp"
         android:visibility="gone" />
 
-    <!-- Focused floating window with attached BOTTOM frosted control pill & handle bar (03.mp4 / 06.mp4 / 07.mp4) -->
+    <!-- Focused floating window with attached bottom control pills & handle bar -->
     <LinearLayout
         android:id="@+id/focusedPanelContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginStart="56dp"
-        android:layout_marginTop="52dp"
-        android:layout_marginEnd="56dp"
-        android:layout_marginBottom="18dp"
+        android:layout_marginStart="48dp"
+        android:layout_marginTop="68dp"
+        android:layout_marginEnd="48dp"
+        android:layout_marginBottom="16dp"
         android:gravity="center_horizontal"
         android:orientation="vertical"
         android:visibility="gone">
 
-        <!-- Rounded floating window frame -->
         <FrameLayout
             android:id="@+id/windowFrameBox"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
             android:background="@drawable/bg_window_frame"
-            android:padding="2dp">
+            android:padding="4dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:orientation="vertical">
 
-                <!-- Error / DRM / OAuth notice bar -->
+                <!-- Error / OAuth notice bar -->
                 <LinearLayout
                     android:id="@+id/panelNoticeBar"
                     android:layout_width="match_parent"
@@ -197,7 +207,7 @@
                     android:background="#CC332210"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:padding="6dp"
+                    android:padding="10dp"
                     android:visibility="gone">
 
                     <TextView
@@ -206,19 +216,23 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:textColor="#FFE082"
-                        android:textSize="12sp" />
+                        android:textSize="14sp" />
 
                     <Button
                         android:id="@+id/panelOpenExternalBtn"
                         style="?android:attr/buttonBarButtonStyle"
                         android:layout_width="wrap_content"
-                        android:layout_height="32dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="8dp"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
                         android:text="@string/open_in_phone_browser"
+                        android:textAllCaps="false"
                         android:textColor="#FFFFFF"
-                        android:textSize="11sp" />
+                        android:textSize="16sp" />
                 </LinearLayout>
 
-                <!-- Dynamic panel body slot (WebView / ExoPlayerView / Gallery empty / Game view) -->
+                <!-- Dynamic panel body slot (WebView / ExoPlayer / Gallery / Game view) -->
                 <FrameLayout
                     android:id="@+id/focusedPanelContentSlot"
                     android:layout_width="match_parent"
@@ -226,12 +240,12 @@
                     android:layout_weight="1" />
             </LinearLayout>
 
-            <!-- Subtle window title & permanent non-dismissible SHARED SCREEN label -->
+            <!-- Window title & non-dismissible shared-screen badge -->
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="top|end"
-                android:layout_margin="8dp"
+                android:layout_gravity="top|start"
+                android:layout_margin="12dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -240,231 +254,270 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:background="@drawable/bg_frosted_pill"
-                    android:ellipsize="end"
                     android:maxLines="1"
-                    android:paddingStart="10dp"
-                    android:paddingTop="3dp"
-                    android:paddingEnd="10dp"
-                    android:paddingBottom="3dp"
+                    android:paddingStart="16dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="6dp"
                     android:textColor="#FFFFFF"
-                    android:textSize="11sp" />
+                    android:textSize="16sp" />
 
                 <TextView
                     android:id="@+id/sharedScreenBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
+                    android:layout_marginStart="8dp"
                     android:background="#C62828"
-                    android:paddingStart="8dp"
-                    android:paddingTop="3dp"
-                    android:paddingEnd="8dp"
-                    android:paddingBottom="3dp"
-                    android:text="SHARED SCREEN"
+                    android:paddingStart="14dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="6dp"
+                    android:text="@string/shared_screen_label"
                     android:textColor="#FFFFFF"
-                    android:textSize="10sp"
+                    android:textSize="14sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
             </LinearLayout>
 
-            <!-- Bottom-right curved white resize L-bracket indicator (03.mp4 / 07.mp4) -->
-            <TextView
+            <!-- Bottom-end resize corner bracket indicator -->
+            <ImageView
                 android:id="@+id/cornerResizeBracket"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
                 android:layout_gravity="bottom|end"
-                android:layout_marginEnd="6dp"
-                android:layout_marginBottom="4dp"
-                android:text="⌟"
-                android:textColor="#EEFFFFFF"
-                android:textSize="18sp"
-                android:textStyle="bold" />
+                android:layout_marginEnd="8dp"
+                android:layout_marginBottom="8dp"
+                android:contentDescription="@string/expand_button"
+                android:src="@drawable/ic_corner_resize"
+                app:tint="#EEFFFFFF" />
         </FrameLayout>
 
-        <!-- Attached bottom web navigation pill (visible on Web panels; F-33) -->
+        <!-- Unified 48dp web navigation pill -->
         <LinearLayout
             android:id="@+id/panelBottomBar"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
             android:background="@drawable/bg_frosted_pill"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="8dp"
-            android:paddingTop="2dp"
+            android:paddingTop="4dp"
             android:paddingEnd="8dp"
-            android:paddingBottom="2dp">
+            android:paddingBottom="4dp">
 
-            <Button
+            <ImageButton
                 android:id="@+id/webBackBtn"
-                style="?android:attr/buttonBarButtonStyle"
-                android:layout_width="34dp"
-                android:layout_height="32dp"
-                android:text="◀"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp" />
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="2dp"
+                android:background="@drawable/bg_icon_slot_ripple"
+                android:contentDescription="@string/back_button"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_arrow_forward"
+                app:tint="#FFFFFF" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/webForwardBtn"
-                style="?android:attr/buttonBarButtonStyle"
-                android:layout_width="34dp"
-                android:layout_height="32dp"
-                android:text="▶"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp" />
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="2dp"
+                android:background="@drawable/bg_icon_slot_ripple"
+                android:contentDescription="@string/forward_button"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_arrow_back"
+                app:tint="#FFFFFF" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/webPhoneBtn"
-                style="?android:attr/buttonBarButtonStyle"
-                android:layout_width="34dp"
-                android:layout_height="32dp"
-                android:text="@string/phone_external_button"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp" />
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="2dp"
+                android:background="@drawable/bg_icon_slot_ripple"
+                android:contentDescription="@string/phone_external_button"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_open_external"
+                app:tint="#FFFFFF" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/webMicBtn"
-                style="?android:attr/buttonBarButtonStyle"
-                android:layout_width="34dp"
-                android:layout_height="32dp"
-                android:text="@string/mic_button"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp" />
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="2dp"
+                android:background="@drawable/bg_icon_slot_ripple"
+                android:contentDescription="@string/mic_button"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_mic"
+                app:tint="#FFFFFF" />
 
             <EditText
                 android:id="@+id/webUrlInput"
-                android:layout_width="220dp"
-                android:layout_height="30dp"
-                android:background="#33FFFFFF"
+                android:layout_width="280dp"
+                android:layout_height="38dp"
+                android:layout_marginHorizontal="4dp"
+                android:background="@drawable/bg_frosted_pill"
                 android:hint="@string/url_hint"
                 android:importantForAutofill="no"
                 android:inputType="textUri"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
                 android:singleLine="true"
                 android:textColor="#FFFFFF"
-                android:textColorHint="#B0B0B6"
-                android:textSize="12sp" />
+                android:textColorHint="#C8C8D0"
+                android:textSize="14sp" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/webKeyboardBtn"
-                style="?android:attr/buttonBarButtonStyle"
-                android:layout_width="36dp"
-                android:layout_height="32dp"
-                android:text="@string/keyboard_button"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp" />
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="2dp"
+                android:background="@drawable/bg_icon_slot_ripple"
+                android:contentDescription="@string/keyboard_button"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_keyboard"
+                app:tint="#FFFFFF" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/webGoBtn"
-                style="?android:attr/buttonBarButtonStyle"
-                android:layout_width="42dp"
-                android:layout_height="32dp"
-                android:text="@string/go_button"
-                android:textColor="#FFFFFF"
-                android:textSize="11sp" />
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="2dp"
+                android:background="@drawable/bg_icon_slot_ripple"
+                android:contentDescription="@string/go_button"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_enter"
+                app:tint="#FFFFFF" />
         </LinearLayout>
 
-        <!-- Attached bottom window control pill: Rewind, Play/Pause (white circle), Forward, Speed, Volume, Expand, Close X -->
+        <!-- Unified 48dp window control pill -->
         <LinearLayout
             android:id="@+id/panelToolbarPill"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
             android:background="@drawable/bg_frosted_pill"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="10dp"
-            android:paddingTop="3dp"
-            android:paddingEnd="10dp"
-            android:paddingBottom="3dp">
+            android:paddingStart="8dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="4dp">
 
-            <Button
+            <ImageButton
                 android:id="@+id/toolbarRewind"
-                style="?android:attr/buttonBarButtonStyle"
-                android:layout_width="36dp"
-                android:layout_height="32dp"
-                android:text="↺"
-                android:textColor="#FFFFFF"
-                android:textSize="14sp" />
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="2dp"
+                android:background="@drawable/bg_icon_slot_ripple"
+                android:contentDescription="@string/rewind_button"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_rewind"
+                app:tint="#FFFFFF" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/toolbarPlayPause"
-                style="?android:attr/buttonBarButtonStyle"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_marginStart="4dp"
-                android:layout_marginEnd="4dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="4dp"
                 android:background="@drawable/bg_circle_active"
-                android:text="▶"
-                android:textColor="#18181C"
-                android:textSize="13sp" />
+                android:contentDescription="@string/play_pause_button"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_play"
+                app:tint="#18181C" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/toolbarForward"
-                style="?android:attr/buttonBarButtonStyle"
-                android:layout_width="36dp"
-                android:layout_height="32dp"
-                android:text="↻"
-                android:textColor="#FFFFFF"
-                android:textSize="14sp" />
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="2dp"
+                android:background="@drawable/bg_icon_slot_ripple"
+                android:contentDescription="@string/forward_button"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_forward"
+                app:tint="#FFFFFF" />
 
             <Button
                 android:id="@+id/toolbarSpeed"
                 style="?android:attr/buttonBarButtonStyle"
-                android:layout_width="40dp"
-                android:layout_height="32dp"
-                android:text="x1"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="2dp"
+                android:minWidth="48dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:text="١×"
+                android:textAllCaps="false"
                 android:textColor="#FFFFFF"
-                android:textSize="11sp" />
+                android:textSize="16sp" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/toolbarVolume"
-                style="?android:attr/buttonBarButtonStyle"
-                android:layout_width="36dp"
-                android:layout_height="32dp"
-                android:text="🔊"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp" />
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="2dp"
+                android:background="@drawable/bg_icon_slot_ripple"
+                android:contentDescription="@string/volume_button"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_volume_on"
+                app:tint="#FFFFFF" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/toolbarShrink"
-                style="?android:attr/buttonBarButtonStyle"
-                android:layout_width="34dp"
-                android:layout_height="32dp"
-                android:text="⤡"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp" />
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="2dp"
+                android:background="@drawable/bg_icon_slot_ripple"
+                android:contentDescription="@string/shrink_button"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_shrink"
+                app:tint="#FFFFFF" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/toolbarExpand"
-                style="?android:attr/buttonBarButtonStyle"
-                android:layout_width="34dp"
-                android:layout_height="32dp"
-                android:text="⤢"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp" />
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="2dp"
+                android:background="@drawable/bg_icon_slot_ripple"
+                android:contentDescription="@string/expand_button"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_expand"
+                app:tint="#FFFFFF" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/toolbarCloseRedX"
-                style="?android:attr/buttonBarButtonStyle"
-                android:layout_width="36dp"
-                android:layout_height="32dp"
-                android:text="✕"
-                android:textColor="#FF6B6B"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="2dp"
+                android:background="@drawable/bg_icon_slot_ripple"
+                android:contentDescription="@string/close_panel_button"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_close"
+                app:tint="#FF6B6B" />
         </LinearLayout>
 
-        <!-- White handle bar centred directly beneath the window's bottom control pill (07.mp4 00:04) -->
+        <!-- Centred handle bar -->
         <View
             android:id="@+id/windowHandleBar"
-            android:layout_width="112dp"
-            android:layout_height="5dp"
-            android:layout_marginTop="6dp"
+            android:layout_width="120dp"
+            android:layout_height="6dp"
+            android:layout_marginTop="8dp"
             android:background="@drawable/bg_handle_pill" />
     </LinearLayout>
 
-    <!-- Spatial Home Launcher Overlay (transparent background, floating circular glass tiles) -->
+    <!-- Spatial Home Launcher Overlay -->
     <com.roomscreens.app.LauncherOverlayView
         android:id="@+id/launcherOverlay"
         android:layout_width="wrap_content"
@@ -472,7 +525,7 @@
         android:layout_gravity="center"
         android:visibility="gone" />
 
-    <!-- Dual-Layout Arabic / English Frosted Glass On-Screen Keyboard -->
+    <!-- Dual-Layout On-Screen Keyboard -->
     <com.roomscreens.app.OnScreenKeyboardView
         android:id="@+id/onScreenKeyboard"
         android:layout_width="match_parent"
@@ -480,37 +533,38 @@
         android:layout_gravity="bottom"
         android:layout_marginStart="48dp"
         android:layout_marginEnd="48dp"
-        android:layout_marginBottom="10dp"
+        android:layout_marginBottom="12dp"
         android:visibility="gone" />
 
-    <!-- Off-screen panel edge markers -->
+    <!-- Off-screen panel direction markers (hidden unless another open panel leaves FOV) -->
     <TextView
         android:id="@+id/edgeMarkersText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|start"
-        android:layout_margin="10dp"
+        android:layout_margin="12dp"
         android:background="@drawable/bg_frosted_pill"
-        android:paddingStart="10dp"
-        android:paddingTop="4dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="4dp"
+        android:paddingStart="16dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp"
         android:textColor="#FFFFFF"
-        android:textSize="11sp"
+        android:textSize="14sp"
         android:visibility="gone" />
 
-    <!-- R-03 debug angle + thermal readout -->
+    <!-- Numeric debug readout (strictly off by default, never visible in release) -->
     <TextView
         android:id="@+id/debugAngleText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
-        android:layout_margin="10dp"
+        android:layout_margin="12dp"
         android:background="@drawable/bg_frosted_pill"
-        android:paddingStart="10dp"
-        android:paddingTop="4dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="4dp"
+        android:paddingStart="16dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp"
         android:textColor="#E0E0E4"
-        android:textSize="11sp" />
+        android:textSize="14sp"
+        android:visibility="gone" />
 </FrameLayout>

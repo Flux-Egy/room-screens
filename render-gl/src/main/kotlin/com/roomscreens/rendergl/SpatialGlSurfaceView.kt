@@ -2,6 +2,7 @@ package com.roomscreens.rendergl
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.PixelFormat
 import android.graphics.SurfaceTexture
 import android.opengl.GLSurfaceView
 import android.util.AttributeSet
@@ -26,6 +27,10 @@ class SpatialGlSurfaceView @JvmOverloads constructor(
 
     init {
         setEGLContextClientVersion(3)
+        // Translucent overlay config so direct camera SurfaceView renders straight to display underneath
+        setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+        holder.setFormat(PixelFormat.TRANSLUCENT)
+        setZOrderMediaOverlay(true)
         spatialRenderer = SpatialRenderer { st ->
             onCameraSurfaceCreated?.invoke(st)
         }

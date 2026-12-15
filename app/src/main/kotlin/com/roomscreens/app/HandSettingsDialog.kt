@@ -1,6 +1,7 @@
 package com.roomscreens.app
 
 import android.content.Context
+import android.view.View
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -11,7 +12,8 @@ import com.roomscreens.spatial.HandGestureConfig
 import com.roomscreens.spatial.HandPosture
 
 /**
- * Hand tracking settings and reachability calibration helper (section 7.2, R-16).
+ * Hand tracking settings and reachability calibration helper in Modern Standard Arabic
+ * (minimum 14sp body text, 16sp labels, widened container).
  */
 object HandSettingsDialog {
 
@@ -31,25 +33,30 @@ object HandSettingsDialog {
     ) {
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 24, 40, 12)
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(context.dp(24), context.dp(16), context.dp(24), context.dp(8))
         }
 
         val reachNote = TextView(context).apply {
             text = context.getString(R.string.hand_reach_notice)
-            textSize = 12f
+            textSize = 14f
+            setPadding(0, 0, 0, context.dp(12))
         }
         root.addView(reachNote)
 
         val enableBox = CheckBox(context).apply {
             text = context.getString(R.string.hand_enable_label)
+            textSize = 16f
             isChecked = currentlyEnabled
         }
         val skeletonBox = CheckBox(context).apply {
             text = context.getString(R.string.hand_skeleton_label)
+            textSize = 16f
             isChecked = showSkeleton
         }
         val gpuBox = CheckBox(context).apply {
             text = context.getString(R.string.hand_gpu_delegate_label)
+            textSize = 16f
             isChecked = trackerSettings.preferGpuDelegate
         }
         root.addView(enableBox)
@@ -57,7 +64,9 @@ object HandSettingsDialog {
         root.addView(gpuBox)
 
         val confLabel = TextView(context).apply {
-            text = "Detection confidence: ${(trackerSettings.minDetectionConfidence * 100).toInt()}%"
+            text = "عتبة ثقة الكشف: ${(trackerSettings.minDetectionConfidence * 100).toInt()}٪"
+            textSize = 16f
+            setPadding(0, context.dp(12), 0, context.dp(4))
         }
         val confSeek = SeekBar(context).apply {
             max = 80
@@ -65,7 +74,7 @@ object HandSettingsDialog {
             setOnSeekBarChangeListener(
                 object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                        confLabel.text = "Detection confidence: ${p + 10}%"
+                        confLabel.text = "عتبة ثقة الكشف: ${p + 10}٪"
                     }
                     override fun onStartTrackingTouch(sb: SeekBar?) = Unit
                     override fun onStopTrackingTouch(sb: SeekBar?) = Unit
@@ -76,7 +85,9 @@ object HandSettingsDialog {
         root.addView(confSeek)
 
         val pinchLabel = TextView(context).apply {
-            text = "Pinch threshold ratio: ${"%.2f".format(gestureConfig.pinchRatioThreshold)}"
+            text = "نسبة مسافة القرص: ${"%.2f".format(gestureConfig.pinchRatioThreshold)}"
+            textSize = 16f
+            setPadding(0, context.dp(12), 0, context.dp(4))
         }
         val pinchSeek = SeekBar(context).apply {
             max = 40
@@ -84,7 +95,7 @@ object HandSettingsDialog {
             setOnSeekBarChangeListener(
                 object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                        pinchLabel.text = "Pinch threshold ratio: ${"%.2f".format(0.20f + p / 100f)}"
+                        pinchLabel.text = "نسبة مسافة القرص: ${"%.2f".format(0.20f + p / 100f)}"
                     }
                     override fun onStartTrackingTouch(sb: SeekBar?) = Unit
                     override fun onStopTrackingTouch(sb: SeekBar?) = Unit
@@ -97,7 +108,7 @@ object HandSettingsDialog {
         AlertDialog.Builder(context)
             .setTitle(R.string.hand_settings_title)
             .setView(root)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+            .setPositiveButton("موافق") { _, _ ->
                 val conf = (0.10f + confSeek.progress / 100f).coerceIn(0.1f, 0.9f)
                 val pinch = (0.20f + pinchSeek.progress / 100f).coerceIn(0.2f, 0.6f)
                 onApply(
@@ -118,23 +129,29 @@ object HandSettingsDialog {
             .setNeutralButton(R.string.hand_calibration_button) { _, _ ->
                 showCalibrationCheck(context, currentPostureProvider)
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton("إلغاء", null)
             .show()
     }
 
     fun showCalibrationCheck(context: Context, currentPostureProvider: () -> HandPosture) {
-        val seen = currentPostureProvider()
+        val seen = when (currentPostureProvider()) {
+            HandPosture.NONE -> "لا توجد يد ظاهرة"
+            HandPosture.OPEN_PALM -> "كف مفتوح"
+            HandPosture.POINT -> "إشارة بالسبابة"
+            HandPosture.PINCH -> "قرص بالإبهام والسبابة"
+            HandPosture.OTHER -> "وضعية يد أخرى"
+        }
         val msg = buildString {
             appendLine(context.getString(R.string.hand_reach_notice))
             appendLine()
-            appendLine("Hold an open hand at arm's length (30–60 cm), then pinch thumb & index, then point index.")
-            appendLine("Current detector reading: ${seen.name}")
-            appendLine("Note: single-view hand gestures are unverified inside a worn VR viewer until gate GT-1 passes on your device.")
+            appendLine("افتح كفك على مسافة ٣٠ إلى ٦٠ سم، ثم اقرص بالإبهام والسبابة، ثم أشر بالسبابة.")
+            appendLine("القراءة الحالية للكاشف: $seen")
+            appendLine("ملاحظة: إيماءات اليد داخل النظارة المجسّمة غير مُتحقق منها حتى يجتاز الاختبار الميداني على جهازك.")
         }
         AlertDialog.Builder(context)
             .setTitle(R.string.hand_calibration_title)
             .setMessage(msg)
-            .setPositiveButton(android.R.string.ok, null)
+            .setPositiveButton("موافق", null)
             .show()
     }
 }

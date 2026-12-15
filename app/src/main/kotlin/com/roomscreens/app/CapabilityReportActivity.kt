@@ -3,7 +3,10 @@ package com.roomscreens.app
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Color
 import android.os.Bundle
+import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -13,8 +16,8 @@ import androidx.appcompat.app.AppCompatActivity
 import com.roomscreens.capability.CapabilityProber
 
 /**
- * Live Capability Report screen (section 13.1).
- * Every row comes from a live device probe; never reports "supported" without probing.
+ * Live Capability Report screen (section 13.1) rendered in Modern Standard Arabic
+ * (minimum 14sp body, 16sp buttons, 20sp title, widened containers).
  */
 class CapabilityReportActivity : AppCompatActivity() {
 
@@ -23,29 +26,33 @@ class CapabilityReportActivity : AppCompatActivity() {
 
         val prober = CapabilityProber(this)
         val snapshot = prober.probe(
-            gpuRenderer = intent.getStringExtra(EXTRA_GPU_RENDERER) ?: "unknown",
-            glesVersion = intent.getStringExtra(EXTRA_GLES_VERSION) ?: "unknown",
+            gpuRenderer = intent.getStringExtra(EXTRA_GPU_RENDERER) ?: "غير معروف",
+            glesVersion = intent.getStringExtra(EXTRA_GLES_VERSION) ?: "غير معروف",
             maxTextureSize = intent.getIntExtra(EXTRA_MAX_TEX_SIZE, 0),
-            handDelegate = intent.getStringExtra(EXTRA_HAND_DELEGATE) ?: "not_initialized",
+            handDelegate = localizeDelegate(intent.getStringExtra(EXTRA_HAND_DELEGATE)),
             handAvgInferenceMs = intent.getFloatExtra(EXTRA_HAND_MS, -1f).takeIf { it >= 0f },
-            foregroundServiceState = intent.getStringExtra(EXTRA_FGS_STATE) ?: "stopped",
+            foregroundServiceState = localizeFgs(intent.getStringExtra(EXTRA_FGS_STATE)),
             stereoEnabled = intent.getBooleanExtra(EXTRA_STEREO_ENABLED, false),
-            viewerProfileName = intent.getStringExtra(EXTRA_VIEWER_PROFILE) ?: "Neutral (uncalibrated)",
+            viewerProfileName = intent.getStringExtra(EXTRA_VIEWER_PROFILE) ?: "ملف محايد غير معاير",
             viewerCalibrated = intent.getBooleanExtra(EXTRA_VIEWER_CALIBRATED, false),
-            buildType = BuildConfig.BUILD_TYPE,
+            buildType = if (BuildConfig.BUILD_TYPE == "debug") "تصحيح" else "إصدار",
             versionName = BuildConfig.VERSION_NAME,
             gitCommitSha = BuildConfig.GIT_COMMIT_SHA,
+            cameraLatencySummary = intent.getStringExtra("camera_latency_summary") ?: "unmeasured",
         )
-        val reportText = snapshot.toPlainTextReport()
+        val reportText = snapshot.toArabicReport()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
             setBackgroundColor(0xFF141418.toInt())
-            setPadding(24, 24, 24, 24)
+            setPadding(dp(24), dp(18), dp(24), dp(18))
         }
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(12))
         }
         val title = TextView(this).apply {
             text = getString(R.string.capability_report_title)
@@ -55,6 +62,11 @@ class CapabilityReportActivity : AppCompatActivity() {
         }
         val copyBtn = Button(this).apply {
             text = getString(R.string.copy_report_button)
+            isAllCaps = false
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setBackgroundResource(R.drawable.bg_frosted_pill)
+            setPadding(dp(18), 0, dp(18), 0)
             setOnClickListener {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("RoomScreensCapability", reportText))
@@ -63,18 +75,26 @@ class CapabilityReportActivity : AppCompatActivity() {
         }
         val closeBtn = Button(this).apply {
             text = getString(R.string.close_panel_button)
+            isAllCaps = false
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setBackgroundResource(R.drawable.bg_frosted_pill)
+            setPadding(dp(18), 0, dp(18), 0)
             setOnClickListener { finish() }
         }
+        val btnLp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48)).apply {
+            setMargins(dp(8), 0, 0, 0)
+        }
         header.addView(title)
-        header.addView(copyBtn)
-        header.addView(closeBtn)
+        header.addView(copyBtn, btnLp)
+        header.addView(closeBtn, btnLp)
 
         val body = TextView(this).apply {
             text = reportText
-            setTextColor(0xFFD8E6F5.toInt())
-            textSize = 13f
-            typeface = android.graphics.Typeface.MONOSPACE
-            setPadding(0, 16, 0, 16)
+            setTextColor(0xFFE4ECF5.toInt())
+            textSize = 14f
+            setLineSpacing(dpF(4), 1.0f)
+            setPadding(0, dp(8), 0, dp(16))
         }
         val scroll = ScrollView(this).apply {
             addView(body)
@@ -83,6 +103,21 @@ class CapabilityReportActivity : AppCompatActivity() {
         root.addView(header)
         root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
+    }
+
+    private fun localizeDelegate(raw: String?): String = when (raw) {
+        null, "", "not_initialized", "disabled" -> "غير مفعل"
+        "CPU" -> "المعالج المركزي"
+        "GPU" -> "معالج الرسوميات"
+        "missing_model" -> "ملف النموذج مفقود"
+        "failed" -> "تعذر التشغيل"
+        else -> raw
+    }
+
+    private fun localizeFgs(raw: String?): String = when {
+        raw == null || raw == "stopped" -> "متوقفة"
+        raw.startsWith("running") -> "تعمل لمشاركة الشاشة"
+        else -> raw
     }
 
     companion object {

@@ -6,11 +6,14 @@ import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
 import android.view.Gravity
 import android.widget.Button
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
+import androidx.annotation.DrawableRes
 
 /**
- * Dual-layout on-screen keyboard in the reference frosted neutral-gray glass style
- * (03.mp4 00:28-00:30, 04.mp4 00:14-00:16; Arabic RTL default + EN layout toggle).
+ * Dual-layout on-screen keyboard on the unified frosted chrome grid
+ * with 16sp key labels and vector icons (zero Unicode glyph fallbacks).
  */
 class OnScreenKeyboardView @JvmOverloads constructor(
     context: Context,
@@ -39,7 +42,7 @@ class OnScreenKeyboardView @JvmOverloads constructor(
     init {
         orientation = VERTICAL
         setBackgroundResource(R.drawable.bg_frosted_panel)
-        setPadding(12, 10, 12, 10)
+        setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
         rebuildKeys()
     }
 
@@ -63,11 +66,11 @@ class OnScreenKeyboardView @JvmOverloads constructor(
             gravity = Gravity.CENTER
             layoutDirection = LAYOUT_DIRECTION_LTR
         }
-        bottom.addView(makeKey(if (arabicMode) "EN" else "AR", 1.2f) { toggleLayout() })
-        bottom.addView(makeKey(if (arabicMode) "مسافة" else "Space", 3.2f) { onKeyInput?.invoke(" ") })
-        bottom.addView(makeKey("⌫", 1.2f) { onBackspace?.invoke() })
-        bottom.addView(makeKey("↵", 1.4f) { onEnter?.invoke() })
-        bottom.addView(makeKey("✕", 1.0f) { onClose?.invoke() })
+        bottom.addView(makeKey(if (arabicMode) "إنجليزي" else "عربي", 1.4f) { toggleLayout() })
+        bottom.addView(makeKey(if (arabicMode) "مسافة" else "Space", 3.0f) { onKeyInput?.invoke(" ") })
+        bottom.addView(makeIconKey(R.drawable.ic_backspace, "حذف", 1.2f) { onBackspace?.invoke() })
+        bottom.addView(makeIconKey(R.drawable.ic_enter, "إدخال", 1.2f) { onEnter?.invoke() })
+        bottom.addView(makeIconKey(R.drawable.ic_close, "إغلاق", 1.0f) { onClose?.invoke() })
         addView(bottom)
     }
 
@@ -83,23 +86,45 @@ class OnScreenKeyboardView @JvmOverloads constructor(
         addView(row)
     }
 
+    private fun keyBgDrawable(): GradientDrawable = GradientDrawable().apply {
+        setColor(Color.argb(150, 56, 56, 62))
+        cornerRadius = context.dpF(10)
+        setStroke(1, Color.argb(75, 255, 255, 255))
+    }
+
     private fun makeKey(label: String, weight: Float, action: () -> Unit): Button {
-        val keyBg = GradientDrawable().apply {
-            setColor(Color.argb(140, 62, 62, 68))
-            cornerRadius = 14f
-            setStroke(1, Color.argb(65, 255, 255, 255))
-        }
         return Button(context).apply {
             text = label
             isAllCaps = false
-            textSize = 13f
+            textSize = 16f
             setTextColor(Color.WHITE)
-            background = keyBg
-            val lp = LayoutParams(0, LayoutParams.WRAP_CONTENT, weight).apply {
-                setMargins(3, 3, 3, 3)
+            background = keyBgDrawable()
+            val lp = LayoutParams(0, context.dp(44), weight).apply {
+                setMargins(context.dp(3), context.dp(3), context.dp(3), context.dp(3))
             }
             layoutParams = lp
-            setPadding(4, 7, 4, 7)
+            setPadding(context.dp(4), 0, context.dp(4), 0)
+            setOnClickListener { action() }
+        }
+    }
+
+    private fun makeIconKey(
+        @DrawableRes iconRes: Int,
+        description: String,
+        weight: Float,
+        action: () -> Unit,
+    ): ImageButton {
+        return ImageButton(context).apply {
+            setImageResource(iconRes)
+            setColorFilter(Color.WHITE)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = description
+            background = keyBgDrawable()
+            val lp = LayoutParams(0, context.dp(44), weight).apply {
+                setMargins(context.dp(3), context.dp(3), context.dp(3), context.dp(3))
+            }
+            layoutParams = lp
+            setPadding(context.dp(10), context.dp(10), context.dp(10), context.dp(10))
             setOnClickListener { action() }
         }
     }
