@@ -80,7 +80,22 @@
     <string name="controls_guide_look">حرّك الهاتف أو اسحب في الخلفية الفارغة للتجول حول النوافذ في الغرفة.</string>
     <string name="controls_guide_touch">المس داخل أي نافذة للتصفح والضغط مباشرة أو لتكبيرها في الأمام.</string>
     <string name="controls_guide_move">اسحب الشريط الأبيض أسفل كل نافذة (أو اقرصه بيدك) لتحريك مكانها بحرية.</string>
-    <string name="controls_guide_resize">اسحب زاوية أي نافذة لتكبيرها؛ وعند تجاوز ٦٠° تنحني تلقائياً نحوك.</string>
+    <string name="controls_guide_resize">اسحب زاوية أي نافذة أو اقرص بإصبعين للتكبير؛ وعند تجاوز ٦٠° تنحني تلقائياً نحوك.</string>
     <string name="controls_guide_hands">فعّل زر اليد من الشريط السفلي، ثم افتح كفك لفتح القائمة أو أشر بالسبابة للفتح.</string>
     <string name="controls_guide_dismiss">فهمت</string>
+
+    <string name="more_button">المزيد</string>
+    <string name="more_menu_title">المزيد والأدوات</string>
+    <string name="more_vr_comfort">النظارة المجسمة والراحة</string>
+    <string name="more_controls_guide">دليل التحكم باللمس واليد</string>
+    <string name="more_capability_report">تقرير قدرات الجهاز</string>
+    <string name="more_viewer_wizard">معالج إعداد النظارة</string>
+    <string name="more_touch_debug_section">أدوات اختبار اللمس للتطوير</string>
+    <string name="debug_preset_multitask">فتح مساحة ٣ نوافذ</string>
+    <string name="debug_preset_cinema">وضع السينما المنحنية ٧٦°</string>
+    <string name="debug_preset_games">تجربة الألعاب الثلاث</string>
+    <string name="debug_preset_stereo">اختبار وضع النظارة المجسمة</string>
+    <string name="debug_toggle_readout">تبديل قراءة الزوايا للتطوير</string>
+    <string name="env_real_room_title">غرفتك الحقيقية</string>
+    <string name="env_real_room_subtitle">كاميرا حية</string>
 </resources>

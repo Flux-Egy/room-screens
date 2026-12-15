@@ -10,9 +10,12 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.WebView
 import android.widget.FrameLayout
 import com.roomscreens.rendergl.SpatialRenderer
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Bridges real Android Views (WebView, OwnGame Views) directly into per-panel
@@ -58,10 +61,43 @@ class LivePanelHostManager(
         mainHandler.removeCallbacks(pumpRunnable)
     }
 
+    private fun computeDimensions(aspectRatio: Float): Pair<Int, Int> {
+        val clamped = aspectRatio.coerceIn(0.65f, 2.2f)
+        return when {
+            clamped >= 1.35f -> {
+                val w = 1080
+                val h = (w / clamped).roundToInt().coerceIn(540, 820)
+                w to h
+            }
+            clamped >= 1.05f -> {
+                val w = 900
+                val h = (w / clamped).roundToInt().coerceIn(640, 880)
+                w to h
+            }
+            else -> {
+                val w = 760
+                val h = (w / clamped).roundToInt().coerceIn(760, 1020)
+                w to h
+            }
+        }
+    }
+
+    private fun configureHostedWebView(webView: WebView, widthPx: Int) {
+        webView.settings.useWideViewPort = true
+        webView.settings.loadWithOverviewMode = true
+        webView.settings.textZoom = 100
+        webView.settings.builtInZoomControls = false
+        webView.settings.displayZoomControls = false
+        // Fixed pixel-to-CSS scale (~1.5x) keeps typography sharp and compact on 520dpi screens.
+        webView.setInitialScale(if (widthPx >= 1000) 150 else 155)
+        webView.setBackgroundColor(BASE_DARK_COLOR)
+        webView.overScrollMode = View.OVER_SCROLL_NEVER
+        webView.isVerticalScrollBarEnabled = false
+        webView.isHorizontalScrollBarEnabled = false
+    }
+
     fun attachPanelView(panelId: String, view: View, aspectRatio: Float) {
-        val isWide = aspectRatio >= 1.35f
-        val w = if (isWide) 1280 else 900
-        val h = if (isWide) 720 else 1080
+        val (w, h) = computeDimensions(aspectRatio)
 
         val existing = slots[panelId]
         if (existing != null && existing.view === view && existing.widthPx == w && existing.heightPx == h) {
@@ -70,6 +106,9 @@ class LivePanelHostManager(
 
         detachPanel(panelId)
         (view.parent as? ViewGroup)?.removeView(view)
+        if (view is WebView) {
+            configureHostedWebView(view, w)
+        }
         val lp = FrameLayout.LayoutParams(w, h)
         hostContainer.addView(view, lp)
         view.measure(
@@ -84,6 +123,14 @@ class LivePanelHostManager(
         renderer.requestLiveSurface(panelId, w, h) { surf ->
             slot.surface = surf
             mainHandler.post { drawSlot(slot) }
+        }
+    }
+
+    fun updatePanelAspectIfNeeded(panelId: String, aspectRatio: Float) {
+        val existing = slots[panelId] ?: return
+        val (w, h) = computeDimensions(aspectRatio)
+        if (abs(existing.widthPx - w) >= 48 || abs(existing.heightPx - h) >= 48) {
+            attachPanelView(panelId, existing.view, aspectRatio)
         }
     }
 
@@ -136,13 +183,13 @@ class LivePanelHostManager(
 
         var canvas: Canvas? = null
         try {
-            canvas = if (view is android.webkit.WebView) {
+            canvas = if (view is WebView) {
                 surf.lockCanvas(null)
             } else {
                 runCatching { surf.lockHardwareCanvas() }.getOrNull() ?: surf.lockCanvas(null)
             }
             if (canvas != null) {
-                canvas.drawColor(Color.rgb(22, 22, 26), PorterDuff.Mode.SRC)
+                canvas.drawColor(BASE_DARK_COLOR, PorterDuff.Mode.SRC)
                 view.draw(canvas)
             }
         } catch (_: Throwable) {
@@ -152,5 +199,9 @@ class LivePanelHostManager(
                 runCatching { surf.unlockCanvasAndPost(canvas) }
             }
         }
+    }
+
+    companion object {
+        private val BASE_DARK_COLOR = Color.rgb(20, 23, 32)
     }
 }

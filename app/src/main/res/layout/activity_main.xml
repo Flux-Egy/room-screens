@@ -468,52 +468,52 @@
         android:textSize="14sp"
         android:visibility="gone" />
 
-    <!-- Floating Bottom Universal Spatial Dock (scrollable for narrow portrait width) -->
+    <!-- Floating Bottom Universal Spatial Dock (fits 393dp portrait & 853dp landscape without cutoff) -->
     <HorizontalScrollView
         android:id="@+id/bottomQuestDockContainer"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="12dp"
-        android:layout_marginBottom="16dp"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="8dp"
+        android:layout_marginBottom="14dp"
         android:overScrollMode="never"
         android:scrollbars="none">
 
         <LinearLayout
             android:id="@+id/bottomQuestDock"
             android:layout_width="wrap_content"
-            android:layout_height="58dp"
+            android:layout_height="54dp"
             android:background="@drawable/bg_quest_dock"
             android:gravity="center_vertical"
             android:layoutDirection="rtl"
             android:orientation="horizontal"
-            android:paddingStart="10dp"
+            android:paddingStart="7dp"
             android:paddingTop="4dp"
-            android:paddingEnd="10dp"
+            android:paddingEnd="7dp"
             android:paddingBottom="4dp">
 
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="match_parent"
-                android:layout_marginHorizontal="3dp"
+                android:layout_marginHorizontal="1.5dp"
                 android:gravity="center"
                 android:orientation="vertical">
 
                 <ImageButton
                     android:id="@+id/dockVideoBtn"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
                     android:contentDescription="@string/dock_video"
-                    android:padding="10dp"
+                    android:padding="8dp"
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_video"
                     app:tint="#FFFFFF" />
 
                 <View
                     android:id="@+id/dockVideoDot"
-                    android:layout_width="5dp"
-                    android:layout_height="5dp"
+                    android:layout_width="4dp"
+                    android:layout_height="4dp"
                     android:layout_marginTop="2dp"
                     android:visibility="invisible" />
             </LinearLayout>
@@ -521,24 +521,24 @@
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="match_parent"
-                android:layout_marginHorizontal="3dp"
+                android:layout_marginHorizontal="1.5dp"
                 android:gravity="center"
                 android:orientation="vertical">
 
                 <ImageButton
                     android:id="@+id/dockBrowserBtn"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
                     android:contentDescription="@string/dock_browser"
-                    android:padding="10dp"
+                    android:padding="8dp"
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_browser"
                     app:tint="#FFFFFF" />
 
                 <View
                     android:id="@+id/dockBrowserDot"
-                    android:layout_width="5dp"
-                    android:layout_height="5dp"
+                    android:layout_width="4dp"
+                    android:layout_height="4dp"
                     android:layout_marginTop="2dp"
                     android:visibility="invisible" />
             </LinearLayout>
@@ -546,24 +546,24 @@
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="match_parent"
-                android:layout_marginHorizontal="3dp"
+                android:layout_marginHorizontal="1.5dp"
                 android:gravity="center"
                 android:orientation="vertical">
 
                 <ImageButton
                     android:id="@+id/dockPhotosBtn"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
                     android:contentDescription="@string/dock_photos"
-                    android:padding="10dp"
+                    android:padding="8dp"
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_photos"
                     app:tint="#FFFFFF" />
 
                 <View
                     android:id="@+id/dockPhotosDot"
-                    android:layout_width="5dp"
-                    android:layout_height="5dp"
+                    android:layout_width="4dp"
+                    android:layout_height="4dp"
                     android:layout_marginTop="2dp"
                     android:visibility="invisible" />
             </LinearLayout>
@@ -571,119 +571,471 @@
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="match_parent"
-                android:layout_marginHorizontal="3dp"
+                android:layout_marginHorizontal="1.5dp"
                 android:gravity="center"
                 android:orientation="vertical">
 
                 <ImageButton
                     android:id="@+id/dockCubesBtn"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
                     android:contentDescription="@string/dock_cubes"
-                    android:padding="10dp"
+                    android:padding="8dp"
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_cube"
                     app:tint="#FFFFFF" />
 
                 <View
                     android:id="@+id/dockCubesDot"
-                    android:layout_width="5dp"
-                    android:layout_height="5dp"
+                    android:layout_width="4dp"
+                    android:layout_height="4dp"
                     android:layout_marginTop="2dp"
                     android:visibility="invisible" />
             </LinearLayout>
 
             <View
                 android:layout_width="1dp"
-                android:layout_height="28dp"
-                android:layout_marginHorizontal="6dp"
+                android:layout_height="26dp"
+                android:layout_marginHorizontal="4dp"
                 android:background="#33FFFFFF" />
 
             <ImageButton
                 android:id="@+id/launcherButton"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_marginHorizontal="2dp"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginHorizontal="1dp"
                 android:background="@drawable/bg_icon_slot_ripple"
                 android:contentDescription="@string/launcher_button"
-                android:padding="10dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_apps_grid"
                 app:tint="#FFFFFF" />
 
             <ImageButton
                 android:id="@+id/environmentsButton"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_marginHorizontal="2dp"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginHorizontal="1dp"
                 android:background="@drawable/bg_icon_slot_ripple"
                 android:contentDescription="@string/environments_button"
-                android:padding="10dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_environments"
                 app:tint="#FFFFFF" />
 
             <ImageButton
                 android:id="@+id/handsButton"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_marginHorizontal="2dp"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginHorizontal="1dp"
                 android:background="@drawable/bg_icon_slot_ripple"
                 android:contentDescription="@string/hands_button"
-                android:padding="10dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_hand"
                 app:tint="#FFFFFF" />
 
             <ImageButton
-                android:id="@+id/vrViewerButton"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_marginHorizontal="2dp"
-                android:background="@drawable/bg_icon_slot_ripple"
-                android:contentDescription="@string/vr_viewer_button"
-                android:padding="10dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_vr_viewer"
-                app:tint="#FFFFFF" />
-
-            <ImageButton
                 android:id="@+id/recenterButton"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_marginHorizontal="2dp"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginHorizontal="1dp"
                 android:background="@drawable/bg_icon_slot_ripple"
                 android:contentDescription="@string/recenter_button"
-                android:padding="10dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_recenter"
                 app:tint="#FFFFFF" />
 
             <ImageButton
-                android:id="@+id/helpButton"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_marginHorizontal="2dp"
+                android:id="@+id/moreButton"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginHorizontal="1dp"
                 android:background="@drawable/bg_icon_slot_ripple"
-                android:contentDescription="@string/help_button"
-                android:padding="10dp"
+                android:contentDescription="@string/more_button"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
-                android:src="@drawable/ic_help"
-                app:tint="#FFFFFF" />
-
-            <ImageButton
-                android:id="@+id/capabilityButton"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_marginHorizontal="2dp"
-                android:background="@drawable/bg_icon_slot_ripple"
-                android:contentDescription="@string/capability_button"
-                android:padding="10dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_settings"
+                android:src="@drawable/ic_more_horiz"
                 app:tint="#FFFFFF" />
         </LinearLayout>
     </HorizontalScrollView>
+
+    <!-- Floating Overflow & Touch-Test Debug Menu Overlay -->
+    <FrameLayout
+        android:id="@+id/moreMenuOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#66000000"
+        android:clickable="true"
+        android:focusable="true"
+        android:padding="18dp"
+        android:visibility="gone">
+
+        <ScrollView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center">
+
+            <LinearLayout
+                android:id="@+id/moreMenuCard"
+                android:layout_width="340dp"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:background="@drawable/bg_quest_glass_panel"
+                android:clickable="true"
+                android:focusable="true"
+                android:layoutDirection="rtl"
+                android:orientation="vertical"
+                android:paddingStart="18dp"
+                android:paddingTop="16dp"
+                android:paddingEnd="18dp"
+                android:paddingBottom="16dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/more_menu_title"
+                        android:textColor="#FFFFFF"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+
+                    <ImageButton
+                        android:id="@+id/moreMenuCloseBtn"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:background="@drawable/bg_circle_glass"
+                        android:contentDescription="@string/close_panel_button"
+                        android:padding="9dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_close"
+                        app:tint="#FFFFFF" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/moreVrButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginBottom="6dp"
+                    android:background="@drawable/bg_frosted_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp">
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_marginEnd="10dp"
+                        android:src="@drawable/ic_vr_viewer"
+                        app:tint="#80D8FF" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/more_vr_comfort"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/moreControlsGuideButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginBottom="6dp"
+                    android:background="@drawable/bg_frosted_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp">
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_marginEnd="10dp"
+                        android:src="@drawable/ic_help"
+                        app:tint="#80D8FF" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/more_controls_guide"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/moreCapabilityButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginBottom="6dp"
+                    android:background="@drawable/bg_frosted_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp">
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_marginEnd="10dp"
+                        android:src="@drawable/ic_settings"
+                        app:tint="#80D8FF" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/more_capability_report"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/moreWizardButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:background="@drawable/bg_frosted_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp">
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_marginEnd="10dp"
+                        android:src="@drawable/ic_tune"
+                        app:tint="#80D8FF" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/more_viewer_wizard"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp" />
+                </LinearLayout>
+
+                <!-- Debug-only Touch-Test Menu (strictly BuildConfig.DEBUG only) -->
+                <LinearLayout
+                    android:id="@+id/touchDebugSection"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginBottom="10dp"
+                        android:background="#28FFFFFF" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:text="@string/more_touch_debug_section"
+                        android:textColor="#80D8FF"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:id="@+id/debugMultitaskBtn"
+                        android:layout_width="match_parent"
+                        android:layout_height="42dp"
+                        android:layout_marginBottom="6dp"
+                        android:background="@drawable/bg_frosted_pill"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp">
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginEnd="10dp"
+                            android:src="@drawable/ic_apps_grid"
+                            app:tint="#69F0AE" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/debug_preset_multitask"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/debugCinemaBtn"
+                        android:layout_width="match_parent"
+                        android:layout_height="42dp"
+                        android:layout_marginBottom="6dp"
+                        android:background="@drawable/bg_frosted_pill"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp">
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginEnd="10dp"
+                            android:src="@drawable/ic_cinema"
+                            app:tint="#69F0AE" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/debug_preset_cinema"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/debugGamesBtn"
+                        android:layout_width="match_parent"
+                        android:layout_height="42dp"
+                        android:layout_marginBottom="6dp"
+                        android:background="@drawable/bg_frosted_pill"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp">
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginEnd="10dp"
+                            android:src="@drawable/ic_gamepad"
+                            app:tint="#69F0AE" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/debug_preset_games"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/debugStereoBtn"
+                        android:layout_width="match_parent"
+                        android:layout_height="42dp"
+                        android:layout_marginBottom="6dp"
+                        android:background="@drawable/bg_frosted_pill"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp">
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginEnd="10dp"
+                            android:src="@drawable/ic_vr_viewer"
+                            app:tint="#69F0AE" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/debug_preset_stereo"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/debugReadoutBtn"
+                        android:layout_width="match_parent"
+                        android:layout_height="42dp"
+                        android:layout_marginBottom="6dp"
+                        android:background="@drawable/bg_frosted_pill"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp">
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginEnd="10dp"
+                            android:src="@drawable/ic_tune"
+                            app:tint="#FFD54F" />
+
+                        <TextView
+                            android:id="@+id/debugReadoutLabel"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/debug_toggle_readout"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/debugGuideBtn"
+                        android:layout_width="match_parent"
+                        android:layout_height="42dp"
+                        android:background="@drawable/bg_frosted_pill"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp">
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginEnd="10dp"
+                            android:src="@drawable/ic_help"
+                            app:tint="#80D8FF" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/more_controls_guide"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15sp" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
+    </FrameLayout>
 
     <!-- Floating In-App Arabic Controls Guide Overlay -->
     <FrameLayout
@@ -697,21 +1049,23 @@
         android:visibility="gone">
 
         <ScrollView
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center">
 
             <LinearLayout
-                android:layout_width="match_parent"
+                android:layout_width="344dp"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_horizontal"
                 android:background="@drawable/bg_quest_glass_panel"
+                android:clickable="true"
+                android:focusable="true"
                 android:layoutDirection="rtl"
                 android:orientation="vertical"
-                android:paddingStart="24dp"
-                android:paddingTop="20dp"
-                android:paddingEnd="24dp"
-                android:paddingBottom="20dp">
+                android:paddingStart="22dp"
+                android:paddingTop="18dp"
+                android:paddingEnd="22dp"
+                android:paddingBottom="18dp">
 
                 <TextView
                     android:layout_width="match_parent"

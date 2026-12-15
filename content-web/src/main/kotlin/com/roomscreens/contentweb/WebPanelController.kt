@@ -74,6 +74,14 @@ object WebPanelPolicy {
 
     fun honestUserAgent(baseUa: String, versionName: String): String =
         "$baseUa RoomScreens/$versionName (Android WebView)"
+
+    private const val LOCAL_ACTION_PREFIX = "https://roomscreens.local/action/"
+
+    fun extractLocalAction(url: String): String? {
+        if (!url.startsWith(LOCAL_ACTION_PREFIX)) return null
+        val action = url.removePrefix(LOCAL_ACTION_PREFIX).substringBefore("?").substringBefore("#").trim()
+        return action.ifEmpty { null }
+    }
 }
 
 /**
@@ -88,6 +96,7 @@ class WebPanelController(
     private val context: Context,
     private val versionName: String,
     private val onStatusChanged: (WebPanelStatus) -> Unit,
+    private val onSpecialAction: ((String) -> Unit)? = null,
 ) {
     val webView: WebView = WebView(context)
     private var lastUrl: String = ""
@@ -105,10 +114,20 @@ class WebPanelController(
         settings.mediaPlaybackRequiresUserGesture = false
         settings.allowFileAccess = false
         settings.allowContentAccess = false
+        settings.useWideViewPort = true
+        settings.loadWithOverviewMode = true
+        settings.textZoom = 100
+        settings.setSupportZoom(true)
+        settings.builtInZoomControls = false
+        settings.displayZoomControls = false
         settings.userAgentString = WebPanelPolicy.honestUserAgent(settings.userAgentString, versionName)
-        // Software layer + dark base canvas ensures Chromium paints crisp pixels into OES Surface without white flashes.
+        // Software layer + dark base canvas + normalized initial scale ensures crisp typography
+        // inside 3D OES panels without 300% DPI bloat or white flashes.
+        webView.setInitialScale(150)
         webView.setBackgroundColor(android.graphics.Color.rgb(20, 23, 32))
         webView.overScrollMode = android.view.View.OVER_SCROLL_NEVER
+        webView.isVerticalScrollBarEnabled = false
+        webView.isHorizontalScrollBarEnabled = false
         webView.setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
 
         CookieManager.getInstance().setAcceptCookie(true)
@@ -117,6 +136,11 @@ class WebPanelController(
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url.toString()
+                val localAction = WebPanelPolicy.extractLocalAction(url)
+                if (localAction != null) {
+                    onSpecialAction?.invoke(localAction)
+                    return true
+                }
                 if (WebPanelPolicy.requiresCustomTabOAuth(url)) {
                     openInCustomTab(url)
                     onStatusChanged(

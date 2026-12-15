@@ -34,4 +34,12 @@ class WebPanelPolicyTest {
         assertEquals("https://example.org", WebPanelPolicy.normalizeUserUrl("example.org"))
         assertEquals("file:///android_asset/demo.html", WebPanelPolicy.normalizeUserUrl("file:///android_asset/demo.html"))
     }
+
+    @Test
+    fun extractsLocalActionLinksSafely() {
+        assertEquals("gallery", WebPanelPolicy.extractLocalAction("https://roomscreens.local/action/gallery"))
+        assertEquals("media_play", WebPanelPolicy.extractLocalAction("https://roomscreens.local/action/media_play?src=hub"))
+        assertEquals(null, WebPanelPolicy.extractLocalAction("https://roomscreens.local/action/"))
+        assertEquals(null, WebPanelPolicy.extractLocalAction("https://duckduckgo.com/?q=test"))
+    }
 }
