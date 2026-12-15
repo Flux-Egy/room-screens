@@ -199,9 +199,8 @@ class WebPanelController(
 
     fun loadHtml(html: String, baseUrl: String = "https://roomscreens.local/") {
         lastUrl = baseUrl
-        lastError = null
-        drmDetected = false
         webView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null)
+        onStatusChanged(currentStatus())
     }
 
     fun goBack() {
